@@ -1,0 +1,1334 @@
+# COMPLETE CRM SAAS PLATFORM
+## Product Requirements Document (PRD) & Development Specification
+
+**Project Type:** Multi-Tenant SaaS CRM Platform  
+**Architecture:** Full-Stack Web Application  
+**Primary Goal:** Customer Relationship Management, Sales Management, Employee Management, HR & Attendance Management  
+**Design Style:** Premium, Futuristic, Interactive, 3D-Inspired  
+**Authentication:** Supabase Authentication  
+**Database:** PostgreSQL  
+**Frontend:** Next.js + TypeScript  
+
+---
+
+# 1. PROJECT OVERVIEW
+
+The goal is to build a modern, scalable, and highly interactive CRM SaaS platform where multiple companies can register, create their own workspace, invite employees, manage customers, track sales, monitor attendance, and analyze business performance.
+
+Each company will have its own private workspace. Company data must remain isolated from other companies.
+
+### Main Objectives
+
+- Manage multiple companies from a single platform.
+- Provide secure authentication and registration.
+- Manage employees and departments.
+- Track employee attendance and working hours.
+- Manage customers, leads, and sales.
+- Monitor business performance.
+- Manage tasks, meetings, and projects.
+- Generate detailed reports.
+- Provide real-time notifications.
+- Offer an intuitive and highly interactive user experience.
+
+# 2. USER TYPES & ACCESS CONTROL
+
+The platform will support multiple user roles.
+
+### Platform-Level Roles
+
+**1. Super Admin**
+- Manage the entire SaaS platform.
+- View all registered companies.
+- Manage subscriptions and plans.
+- Suspend or activate companies.
+- Monitor platform activity.
+- Manage system-wide settings.
+- View platform analytics.
+- Manage support requests.
+
+### Organization-Level Roles
+
+**2. Company Owner**
+- Manage company workspace.
+- Manage company subscription.
+- Invite and remove employees.
+- Assign roles and permissions.
+- Access all company modules.
+- View company-wide reports.
+- Configure company settings.
+
+**3. Company Admin**
+- Manage employees.
+- Manage departments.
+- Manage CRM records.
+- Configure workspace settings.
+- Access company reports.
+
+**4. Manager**
+- Manage assigned teams.
+- Monitor employee attendance.
+- Assign tasks.
+- Manage team performance.
+- Review leave requests.
+- View team reports.
+
+**5. Sales Representative**
+- Manage assigned leads.
+- Manage contacts.
+- Update sales pipeline.
+- Create and manage deals.
+- Track sales performance.
+- Schedule customer meetings.
+
+**6. Employee**
+- View personal dashboard.
+- Check in and check out.
+- View attendance history.
+- Apply for leave.
+- Manage assigned tasks.
+- Update personal profile.
+- Receive notifications.
+
+Permissions must be configurable through a role-based permission system.
+
+# 3. AUTHENTICATION SYSTEM
+
+Authentication will be powered by Supabase Auth.
+
+### Login Page
+- Email and Password Login.
+- Google Authentication.
+- Remember Me.
+- Forgot Password.
+- Password Visibility Toggle.
+- Email Verification.
+- Secure Session Management.
+
+### Registration Page
+
+Public registration will allow new companies to create their own workspace.
+
+Registration fields:
+- Full Name
+- Work Email
+- Password
+- Confirm Password
+- Company Name
+- Company Website (Optional)
+- Company Size
+- Industry
+- Country
+
+### Organization Onboarding
+
+After registration:
+
+1. Verify email address.
+2. Create company workspace.
+3. Create the organization owner profile.
+4. Configure company details.
+5. Select a subscription plan.
+6. Invite employees.
+7. Access the CRM dashboard.
+
+### Employee Invitation System
+
+Existing company owners and authorized admins can invite employees.
+
+Features:
+- Invite by Email.
+- Assign Role.
+- Select Department.
+- Invitation Expiration.
+- Accept Invitation.
+- Set Password.
+- Join Company Workspace.
+
+### Additional Authentication Features
+- Password Reset.
+- Email Verification.
+- Google Login.
+- Session Expiration.
+- Secure Logout.
+- Account Deactivation.
+- Optional Two-Factor Authentication.
+
+# 4. SAAS PLATFORM DASHBOARD
+
+The platform-level dashboard is exclusively available to Super Admins.
+
+### Overview Statistics
+- Total Registered Companies.
+- Total Active Companies.
+- Total Registered Users.
+- Active Users.
+- Total Subscriptions.
+- Monthly Recurring Revenue (MRR).
+- Annual Recurring Revenue (ARR).
+- Trial Accounts.
+- Cancelled Subscriptions.
+
+### Dashboard Sections
+- Platform Revenue Analytics.
+- Company Registration Analytics.
+- User Growth Chart.
+- Subscription Distribution.
+- Recent Company Registrations.
+- Recent Platform Activities.
+- Subscription Status.
+- System Health Overview.
+
+# 5. COMPANY CRM DASHBOARD
+
+The main company dashboard will provide a complete overview of business operations.
+
+### Statistics Cards
+- Total Employees.
+- Active Employees.
+- Total Customers.
+- Total Leads.
+- Active Deals.
+- Total Revenue.
+- Pending Tasks.
+- Attendance Rate.
+
+### Analytics & Visualization
+- Revenue Overview.
+- Monthly Sales Performance.
+- Lead Conversion Rate.
+- Customer Growth.
+- Deal Performance.
+- Employee Performance.
+- Attendance Analytics.
+
+### Dashboard Widgets
+- Recent Activities.
+- Upcoming Meetings.
+- Today's Attendance.
+- Pending Tasks.
+- Recent Leads.
+- Recent Deals.
+- Upcoming Birthdays.
+- Notifications.
+
+### Dashboard Customization
+- Rearrange Widgets.
+- Show/Hide Widgets.
+- Select Date Ranges.
+- Filter Analytics.
+- Export Dashboard Reports.
+
+# 6. EMPLOYEE MANAGEMENT
+
+Manage all employees within an organization.
+
+### Employee Directory
+- Employee List.
+- Employee Profile.
+- Employee ID.
+- Full Name.
+- Profile Picture.
+- Email Address.
+- Phone Number.
+- Department.
+- Job Position.
+- Joining Date.
+- Employment Status.
+- Assigned Manager.
+
+### Employee Management Actions
+- Add Employee.
+- Edit Employee.
+- View Employee Details.
+- Deactivate Employee.
+- Delete Employee (with safeguards).
+- Assign Department.
+- Assign Manager.
+- Change Employee Role.
+- Employee Activity History.
+
+### Employee Profile Details
+- Personal Information.
+- Employment Information.
+- Attendance History.
+- Leave History.
+- Assigned Tasks.
+- Performance Overview.
+- Documents.
+- Activity Timeline.
+
+# 7. ATTENDANCE MANAGEMENT
+
+A dedicated attendance management system for monitoring employee working hours and attendance.
+
+### Employee Attendance
+
+**Check In**
+- Check-in Button.
+- Automatic Server Timestamp.
+- Attendance Status.
+- Check-in Location (Optional).
+
+**Check Out**
+- Check-out Button.
+- Automatic Server Timestamp.
+- Total Working Hours.
+- Break Duration.
+- Overtime Calculation.
+
+### Attendance Dashboard
+- Present Employees.
+- Absent Employees.
+- Late Employees.
+- On Leave.
+- Not Checked In.
+- Currently Working.
+- Early Departures.
+
+### Attendance Features
+- Daily Attendance.
+- Weekly Attendance.
+- Monthly Attendance.
+- Attendance Calendar.
+- Attendance History.
+- Late Arrival Tracking.
+- Early Departure Tracking.
+- Overtime Tracking.
+- Working Hours Calculation.
+- Attendance Corrections.
+- Attendance Approval.
+- Attendance Export.
+
+### Attendance Rules
+
+Company administrators can configure:
+
+- Office Start Time.
+- Office End Time.
+- Grace Period.
+- Break Duration.
+- Working Days.
+- Weekend Settings.
+- Late Arrival Rules.
+- Overtime Rules.
+
+### Attendance Reports
+- Daily Attendance Report.
+- Monthly Attendance Report.
+- Employee Attendance Report.
+- Late Arrival Report.
+- Overtime Report.
+- Absence Report.
+
+Attendance records must use trusted server timestamps and enforce one active attendance session per employee per organization.
+
+# 8. LEAVE MANAGEMENT
+
+Employees can submit leave requests, while authorized managers can review and approve them.
+
+### Leave Types
+- Annual Leave.
+- Sick Leave.
+- Casual Leave.
+- Emergency Leave.
+- Unpaid Leave.
+- Maternity / Paternity Leave.
+- Other Custom Leave Types.
+
+### Employee Features
+- Apply for Leave.
+- Select Leave Type.
+- Start Date.
+- End Date.
+- Leave Reason.
+- Attach Supporting Documents.
+- View Leave Status.
+- View Leave History.
+- View Remaining Leave Balance.
+
+### Manager Features
+- View Leave Requests.
+- Approve Requests.
+- Reject Requests.
+- Request Additional Information.
+- Add Approval Notes.
+- View Team Leave Calendar.
+
+### Leave Status
+- Pending.
+- Approved.
+- Rejected.
+- Cancelled.
+
+# 9. DEPARTMENT MANAGEMENT
+
+Manage organizational departments.
+
+### Features
+- Create Department.
+- Edit Department.
+- Delete Department.
+- Department Name.
+- Department Description.
+- Department Manager.
+- Employee Count.
+- Department Performance.
+- Department Employee List.
+
+Example Departments:
+- Human Resources.
+- Sales.
+- Marketing.
+- Development.
+- Design.
+- Finance.
+- Customer Support.
+
+# 10. CONTACT MANAGEMENT
+
+Manage customers, clients, and business contacts.
+
+### Features
+- Contact Directory.
+- Add New Contact.
+- Edit Contact.
+- Delete Contact.
+- Contact Name.
+- Email Address.
+- Phone Number.
+- Company Name.
+- Job Title.
+- Address.
+- Contact Owner.
+- Contact Status.
+- Tags.
+- Notes.
+- Custom Fields.
+
+### Contact Profile
+- Personal Information.
+- Associated Company.
+- Related Deals.
+- Communication History.
+- Activities.
+- Documents.
+- Notes.
+- Interaction Timeline.
+
+# 11. LEAD MANAGEMENT
+
+Track potential customers and convert them into business opportunities.
+
+### Lead Information
+- Lead Name.
+- Email.
+- Phone Number.
+- Company.
+- Lead Source.
+- Lead Owner.
+- Lead Status.
+- Priority.
+- Estimated Value.
+- Follow-up Date.
+
+### Lead Sources
+- Website.
+- Social Media.
+- Referral.
+- Advertisement.
+- Email Campaign.
+- Direct Contact.
+- Other.
+
+### Lead Status
+- New.
+- Contacted.
+- Qualified.
+- Unqualified.
+- Converted.
+- Lost.
+
+### Features
+- Create Lead.
+- Edit Lead.
+- Assign Lead.
+- Import Leads.
+- Export Leads.
+- Lead Scoring.
+- Follow-up Reminders.
+- Lead Activity History.
+- Convert Lead to Contact and Deal.
+
+# 12. SALES PIPELINE
+
+A visual Kanban-style sales management system.
+
+### Pipeline Stages
+1. New.
+2. Contacted.
+3. Qualified.
+4. Proposal Sent.
+5. Negotiation.
+6. Won.
+7. Lost.
+
+### Features
+- Drag-and-Drop Pipeline.
+- Create Deal.
+- Update Deal Stage.
+- Assign Sales Representative.
+- Deal Value.
+- Expected Closing Date.
+- Deal Probability.
+- Deal Notes.
+- Deal Activity History.
+- Pipeline Analytics.
+
+# 13. DEAL MANAGEMENT
+
+Manage sales opportunities and business transactions.
+
+### Deal Information
+- Deal Name.
+- Customer.
+- Associated Company.
+- Deal Value.
+- Deal Owner.
+- Pipeline Stage.
+- Closing Date.
+- Deal Probability.
+- Deal Status.
+
+### Features
+- Add Deal.
+- Edit Deal.
+- Delete Deal.
+- Assign Deal.
+- Track Deal Progress.
+- Add Notes.
+- Attach Documents.
+- View Deal History.
+- Won / Lost Analysis.
+
+# 14. COMPANY MANAGEMENT
+
+Manage business organizations and their information.
+
+### Features
+- Company Directory.
+- Add Company.
+- Edit Company.
+- Company Name.
+- Industry.
+- Website.
+- Email.
+- Phone.
+- Address.
+- Associated Contacts.
+- Company Owner.
+- Company Activity History.
+
+# 15. TASK MANAGEMENT
+
+A centralized task management system for employees and teams.
+
+### Features
+- Create Task.
+- Assign Task.
+- Task Title.
+- Description.
+- Priority.
+- Due Date.
+- Start Date.
+- Assigned Employee.
+- Related Contact.
+- Related Deal.
+- Attachments.
+- Comments.
+
+### Task Status
+- To Do.
+- In Progress.
+- Under Review.
+- Completed.
+- Cancelled.
+
+### Views
+- List View.
+- Kanban View.
+- Calendar View.
+- My Tasks.
+- Team Tasks.
+- Overdue Tasks.
+- Completed Tasks.
+
+# 16. PROJECT MANAGEMENT
+
+Manage company projects and team activities.
+
+### Features
+- Create Project.
+- Project Name.
+- Project Description.
+- Project Manager.
+- Team Members.
+- Start Date.
+- Deadline.
+- Project Budget.
+- Project Progress.
+- Task Assignment.
+- Project Documents.
+- Project Comments.
+
+### Project Status
+- Planning.
+- Active.
+- On Hold.
+- Completed.
+- Cancelled.
+
+# 17. CALENDAR & MEETING MANAGEMENT
+
+Manage business schedules and meetings.
+
+### Calendar Views
+- Daily.
+- Weekly.
+- Monthly.
+- Agenda.
+
+### Features
+- Create Event.
+- Schedule Meeting.
+- Meeting Title.
+- Date & Time.
+- Participants.
+- Meeting Location.
+- Meeting Link.
+- Description.
+- Reminder.
+- Meeting Notes.
+- Event Categories.
+
+### Integrations
+- Google Calendar (Optional).
+- Meeting Link Integration.
+- Email Reminders.
+
+# 18. EMAIL & COMMUNICATION MANAGEMENT
+
+Manage customer communications.
+
+### Features
+- Email Integration.
+- Send Email.
+- Email Templates.
+- Email History.
+- Customer Communication Timeline.
+- Call Logs.
+- SMS Integration.
+- Communication Notes.
+- Follow-up Reminders.
+
+External email providers will require separate account authorization and integration.
+
+# 19. REPORTS & ANALYTICS
+
+Provide detailed business insights through interactive charts and reports.
+
+### Sales Reports
+- Total Revenue.
+- Monthly Revenue.
+- Annual Revenue.
+- Sales Conversion.
+- Won Deals.
+- Lost Deals.
+- Sales Representative Performance.
+
+### Customer Reports
+- Total Customers.
+- New Customers.
+- Customer Growth.
+- Customer Retention.
+- Customer Activity.
+
+### Employee Reports
+- Employee Performance.
+- Attendance Summary.
+- Working Hours.
+- Leave Summary.
+- Task Completion.
+
+### Lead Reports
+- Lead Sources.
+- Lead Conversion.
+- Lead Status.
+- Lead Performance.
+
+### Export Options
+- PDF.
+- CSV.
+- Excel.
+
+# 20. DOCUMENT MANAGEMENT
+
+Centralized document and file management.
+
+### Features
+- Upload Files.
+- Download Files.
+- Delete Files.
+- File Preview.
+- File Categories.
+- Search Files.
+- Customer Documents.
+- Employee Documents.
+- Deal Attachments.
+- Project Documents.
+- Access Permissions.
+
+# 21. NOTIFICATION MANAGEMENT
+
+Provide real-time updates and alerts.
+
+### Notification Types
+- New Lead.
+- New Customer.
+- Task Assigned.
+- Task Deadline.
+- Leave Request.
+- Leave Approval.
+- Attendance Reminder.
+- Late Arrival.
+- Meeting Reminder.
+- Deal Updates.
+- Employee Invitation.
+- System Alerts.
+
+### Features
+- Real-time Notifications.
+- Read / Unread Status.
+- Mark All as Read.
+- Notification Preferences.
+- Notification History.
+
+# 22. AUTOMATION & WORKFLOWS
+
+Create automated business workflows.
+
+### Example Automations
+
+**Lead Automation**
+- New lead created → Notify sales representative.
+- Lead not contacted → Send follow-up reminder.
+- Lead converted → Create contact and deal.
+
+**Attendance Automation**
+- Employee misses check-in → Send reminder.
+- Employee checks out → Calculate working hours.
+- Employee arrives late → Generate attendance alert.
+
+**Task Automation**
+- New task assigned → Notify employee.
+- Task deadline approaching → Send reminder.
+- Task overdue → Notify manager.
+
+**Leave Automation**
+- Employee applies for leave → Notify manager.
+- Leave approved → Update leave balance and calendar.
+
+Automation rules should be configurable and executed securely on the server.
+
+# 23. SUBSCRIPTION & BILLING MANAGEMENT
+
+The platform will support SaaS subscription management.
+
+### Subscription Plans
+
+Example plans:
+
+**Free Plan**
+- Limited Employees.
+- Basic CRM.
+- Basic Attendance.
+- Limited Storage.
+
+**Pro Plan**
+- More Employees.
+- Advanced CRM.
+- Advanced Attendance.
+- Reports & Analytics.
+- Automation.
+- More Storage.
+
+**Enterprise Plan**
+- Custom Employee Limits.
+- Advanced Permissions.
+- Priority Support.
+- Advanced Analytics.
+- Custom Integrations.
+
+### Billing Features
+- Subscription Plans.
+- Monthly Billing.
+- Annual Billing.
+- Upgrade Plan.
+- Downgrade Plan.
+- Cancel Subscription.
+- Payment History.
+- Invoices.
+- Subscription Renewal.
+- Trial Period.
+
+Payment processing can be integrated through Stripe or another supported payment provider.
+
+# 24. SETTINGS & CONFIGURATION
+
+### General Settings
+- Company Name.
+- Company Logo.
+- Website.
+- Industry.
+- Company Address.
+- Timezone.
+- Date Format.
+- Currency.
+
+### User Settings
+- Profile Information.
+- Change Password.
+- Profile Picture.
+- Notification Preferences.
+- Two-Factor Authentication.
+
+### Organization Settings
+- Employee Management.
+- Department Management.
+- Roles & Permissions.
+- Invitation Settings.
+- Attendance Rules.
+- Leave Policies.
+- Working Days.
+
+### Integration Settings
+- Google Calendar.
+- Email Provider.
+- Payment Gateway.
+- Webhooks.
+- API Keys.
+
+### Security Settings
+- Active Sessions.
+- Login History.
+- Access Control.
+- Security Logs.
+
+# 25. USER PROFILE
+
+Every user will have a dedicated profile page.
+
+### Features
+- Profile Picture.
+- Full Name.
+- Email Address.
+- Phone Number.
+- Job Position.
+- Department.
+- Personal Information.
+- Change Password.
+- Account Preferences.
+- Activity History.
+- Logout.
+
+# 26. UI/UX DESIGN SYSTEM
+
+The platform should have a premium, futuristic, and highly interactive design.
+
+### Design Direction
+
+**Theme:** Dark Futuristic SaaS
+
+**Primary Colors**
+- Background: Deep Navy / Near Black.
+- Primary: Electric Purple.
+- Secondary: Cyan Blue.
+- Accent: Violet.
+- Success: Green.
+- Warning: Amber.
+- Danger: Red.
+
+### UI Components
+- Glassmorphism Cards.
+- Animated Statistics Cards.
+- Interactive Sidebar.
+- Modern Data Tables.
+- Search & Filter.
+- Dropdown Menus.
+- Modal Dialogs.
+- Tooltips.
+- Interactive Charts.
+- Kanban Boards.
+- Calendar Components.
+- Progress Indicators.
+- Status Badges.
+- Responsive Forms.
+- Notification Panels.
+
+### Responsive Design
+- Desktop.
+- Laptop.
+- Tablet.
+- Mobile.
+
+The interface must remain usable even when 3D effects are disabled.
+
+# 27. THREE.JS & INTERACTIVE EXPERIENCE
+
+The platform should provide a premium interactive experience inspired by modern Three.js websites.
+
+### 3D Elements
+- Interactive 3D Hero Background.
+- Animated Abstract Objects.
+- 3D Particle Effects.
+- Floating Geometric Elements.
+- Interactive Data Visualization.
+- Dynamic Background Effects.
+
+### UI Animations
+- Smooth Page Transitions.
+- Animated Sidebar.
+- Hover Effects.
+- Card Animations.
+- Animated Counters.
+- Scroll-Based Animations.
+- Loading Animations.
+- Micro-interactions.
+- Smooth Modal Transitions.
+
+### Recommended Libraries
+- Three.js.
+- React Three Fiber.
+- Drei.
+- GSAP.
+- Framer Motion.
+- Lenis.
+
+### Performance Requirements
+- Lazy Load 3D Assets.
+- Optimize 3D Models.
+- Use GPU-Friendly Animations.
+- Avoid Unnecessary Rendering.
+- Respect Reduced Motion Preferences.
+- Provide Lightweight Mobile Experience.
+
+3D effects should enhance the interface rather than interfere with business operations.
+
+# 28. RECOMMENDED SIDEBAR NAVIGATION
+
+## Platform Admin Sidebar
+1. Overview
+2. Companies
+3. Users
+4. Subscriptions
+5. Payments
+6. Revenue Analytics
+7. Support Tickets
+8. System Logs
+9. Platform Settings
+
+## Company Dashboard Sidebar
+
+**Workspace**
+1. Dashboard
+2. Contacts
+3. Leads
+4. Sales Pipeline
+5. Deals
+6. Companies
+
+**Human Resources**
+7. Employees
+8. Departments
+9. Attendance
+10. Leave Management
+
+**Productivity**
+11. Tasks
+12. Projects
+13. Calendar
+14. Meetings
+
+**Communication**
+15. Emails
+16. Notifications
+17. Documents
+
+**Business Intelligence**
+18. Reports & Analytics
+19. Performance
+
+**Administration**
+20. Team & Permissions
+21. Subscription & Billing
+22. Integrations
+23. Settings
+
+The sidebar should dynamically display modules based on user permissions and subscription plan.
+
+# 29. DATABASE ARCHITECTURE
+
+Use PostgreSQL through Supabase.
+
+### Core Tables
+
+**Platform Tables**
+1. profiles
+2. organizations
+3. organization_members
+4. invitations
+5. roles
+6. permissions
+7. role_permissions
+8. subscription_plans
+9. subscriptions
+10. payments
+
+**HR Tables**
+11. employees
+12. departments
+13. attendance
+14. attendance_breaks
+15. leave_types
+16. leave_requests
+17. holidays
+
+**CRM Tables**
+18. contacts
+19. companies
+20. leads
+21. lead_sources
+22. deals
+23. pipelines
+24. pipeline_stages
+
+**Productivity Tables**
+25. tasks
+26. projects
+27. project_members
+28. events
+29. meetings
+
+**Communication Tables**
+30. notifications
+31. activities
+32. comments
+33. documents
+34. email_logs
+
+**System Tables**
+35. audit_logs
+36. automation_rules
+37. automation_logs
+38. integrations
+
+### Database Rules
+
+- Every organization-owned record must have an `organization_id`.
+- Every organization must have isolated data.
+- Use foreign keys and appropriate indexes.
+- Use UUID primary keys.
+- Store timestamps in UTC.
+- Convert timestamps to the organization's timezone for display.
+- Apply Row Level Security (RLS).
+- Validate permissions on the server.
+- Never trust client-submitted organization IDs or role values.
+
+Supabase Auth will manage authentication identities, while application profiles and organization memberships will manage business access.
+
+# 30. SECURITY & DATA PROTECTION
+
+Security is a critical requirement.
+
+### Security Features
+- Supabase Authentication.
+- Row Level Security.
+- Role-Based Access Control.
+- Organization Data Isolation.
+- Secure API Routes.
+- Server-Side Validation.
+- Input Validation.
+- File Upload Restrictions.
+- Secure Session Management.
+- Audit Logs.
+- Rate Limiting.
+- Secure Password Recovery.
+- Database Backups.
+
+### Important Security Rules
+
+1. Users must only access organizations where they have valid membership.
+2. Employees must not access another employee's private records without permission.
+3. Managers must only access authorized team data.
+4. Only authorized users can approve leave.
+5. Attendance records must not be freely editable.
+6. Sensitive actions must be logged.
+7. Supabase Service Role Keys must never be exposed to the browser.
+8. All critical permissions must be checked on the server and reinforced through database policies.
+
+# 31. TECHNICAL STACK
+
+### Frontend
+- Next.js (App Router).
+- TypeScript.
+- React.js.
+- Tailwind CSS.
+- Shadcn UI.
+- Lucide React.
+
+### Backend
+- Next.js Server Actions / Route Handlers.
+- Supabase.
+- PostgreSQL.
+- Supabase Edge Functions where appropriate.
+
+### Authentication
+- Supabase Auth.
+- Google OAuth.
+- Role-Based Access Control.
+
+### Animation & 3D
+- Three.js.
+- React Three Fiber.
+- Drei.
+- GSAP.
+- Framer Motion.
+- Lenis.
+
+### Charts
+- Recharts.
+- Lightweight interactive visualizations.
+
+### File Storage
+- Supabase Storage.
+
+### Payment
+- Stripe or another supported payment gateway.
+
+### Deployment
+- Vercel.
+- Supabase Cloud.
+- Custom Domain.
+- Environment Variables.
+
+# 32. PROJECT STRUCTURE
+
+Recommended Next.js project organization:
+
+```text
+crm-platform/
+│
+├── public/
+│   ├── images/
+│   ├── icons/
+│   └── models/
+│
+├── src/
+│   ├── app/
+│   │   ├── (auth)/
+│   │   │   ├── login/
+│   │   │   ├── register/
+│   │   │   ├── forgot-password/
+│   │   │   └── verify-email/
+│   │   │
+│   │   ├── (platform)/
+│   │   │   └── super-admin/
+│   │   │
+│   │   ├── (workspace)/
+│   │   │   └── [organizationSlug]/
+│   │   │       ├── dashboard/
+│   │   │       ├── contacts/
+│   │   │       ├── leads/
+│   │   │       ├── deals/
+│   │   │       ├── employees/
+│   │   │       ├── attendance/
+│   │   │       ├── leaves/
+│   │   │       ├── tasks/
+│   │   │       ├── projects/
+│   │   │       ├── calendar/
+│   │   │       ├── reports/
+│   │   │       └── settings/
+│   │   │
+│   │   ├── onboarding/
+│   │   └── api/
+│   │
+│   ├── components/
+│   │   ├── ui/
+│   │   ├── dashboard/
+│   │   ├── navigation/
+│   │   ├── forms/
+│   │   ├── charts/
+│   │   └── three/
+│   │
+│   ├── features/
+│   │   ├── auth/
+│   │   ├── organizations/
+│   │   ├── employees/
+│   │   ├── attendance/
+│   │   ├── crm/
+│   │   ├── tasks/
+│   │   └── reports/
+│   │
+│   ├── lib/
+│   │   ├── supabase/
+│   │   ├── permissions/
+│   │   ├── validations/
+│   │   └── utils/
+│   │
+│   ├── hooks/
+│   ├── types/
+│   └── config/
+│
+└── package.json
+```
+
+# 33. DEVELOPMENT PHASES
+
+Develop the platform step by step rather than building every feature at once.
+
+### Phase 1: Foundation & Authentication
+- Project Setup.
+- Next.js Configuration.
+- Supabase Setup.
+- Database Configuration.
+- Login & Registration.
+- Organization Creation.
+- Employee Invitation.
+- Role-Based Access.
+- Organization Isolation.
+
+### Phase 2: Core Dashboard
+- Sidebar.
+- Top Navigation.
+- Dashboard Overview.
+- Statistics Cards.
+- Analytics Charts.
+- Notifications.
+- Responsive Layout.
+
+### Phase 3: HR Management
+- Employee Management.
+- Department Management.
+- Attendance System.
+- Leave Management.
+- Attendance Reports.
+
+### Phase 4: CRM Management
+- Contact Management.
+- Lead Management.
+- Company Management.
+- Sales Pipeline.
+- Deal Management.
+
+### Phase 5: Productivity
+- Task Management.
+- Project Management.
+- Calendar.
+- Meeting Management.
+- Document Management.
+
+### Phase 6: Analytics & Automation
+- Business Reports.
+- Sales Analytics.
+- Employee Analytics.
+- Workflow Automation.
+- Real-Time Notifications.
+
+### Phase 7: SaaS Features
+- Subscription Plans.
+- Billing.
+- Payment Integration.
+- Platform Admin.
+- Usage Limits.
+- Company Management.
+
+### Phase 8: Interactive Experience
+- Three.js Integration.
+- GSAP Animations.
+- Advanced UI Transitions.
+- Interactive Charts.
+- Performance Optimization.
+
+### Phase 9: Testing & Deployment
+- Authentication Testing.
+- Permission Testing.
+- RLS Testing.
+- Multi-Tenant Isolation Testing.
+- Attendance Testing.
+- Mobile Responsiveness.
+- Performance Testing.
+- Production Deployment.
+
+# 34. MVP PRIORITY
+
+The first production-ready version should focus on essential features.
+
+**Must Have**
+- Authentication.
+- Organization Registration.
+- Employee Invitations.
+- Role-Based Permissions.
+- Dashboard.
+- Employee Management.
+- Attendance.
+- Leave Management.
+- Contacts.
+- Leads.
+- Deals.
+- Tasks.
+- Basic Reports.
+- Settings.
+
+**Version 2**
+- Projects.
+- Email Integration.
+- Calendar Integration.
+- Advanced Analytics.
+- Automation.
+- Document Management.
+
+**Version 3**
+- Subscription Billing.
+- Advanced 3D Experience.
+- Advanced Workflow Builder.
+- API Integrations.
+- Custom Reports.
+- Advanced SaaS Administration.
+
+# 35. FINAL PROJECT REQUIREMENTS
+
+The completed application must satisfy the following requirements:
+
+- Fully functional multi-tenant SaaS architecture.
+- Secure public registration.
+- Company workspace creation.
+- Employee invitation system.
+- Multiple user roles.
+- Secure organization-level data isolation.
+- Functional employee attendance.
+- Complete HR management.
+- Complete CRM management.
+- Real-time notifications.
+- Interactive analytics.
+- Responsive design.
+- Premium user experience.
+- Scalable database architecture.
+- Secure API and database access.
+- Production-ready deployment.
+
+## FINAL PRODUCT VISION
+
+Build a premium all-in-one SaaS CRM and HR management platform that combines customer relationship management, sales operations, employee management, attendance tracking, task management, and business analytics.
+
+The application should feel modern, intuitive, fast, and visually impressive while maintaining enterprise-level security, scalability, and usability.
+
+**The primary goal is to create a complete business management ecosystem where companies can manage their entire operation from one platform.**

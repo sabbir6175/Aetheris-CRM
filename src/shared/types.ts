@@ -2,11 +2,90 @@ export type OrgRole =
   | 'owner'
   | 'admin'
   | 'hr'
+  | 'line_manager'
+  | 'dotted_supervisor'
   | 'supervisor'
   | 'team_leader'
   | 'manager'
   | 'sales_rep'
   | 'employee';
+
+export const HIERARCHY_ROLES: OrgRole[] = [
+  'owner',
+  'admin',
+  'hr',
+  'line_manager',
+  'dotted_supervisor',
+  'supervisor',
+  'team_leader',
+  'employee',
+];
+
+export const ALL_ASSIGNABLE_ROLES: OrgRole[] = [
+  'admin',
+  'hr',
+  'line_manager',
+  'dotted_supervisor',
+  'supervisor',
+  'team_leader',
+  'manager',
+  'sales_rep',
+  'employee',
+];
+
+export const ROLE_LABELS: Record<OrgRole, string> = {
+  owner: 'Main Admin',
+  admin: 'Company Admin',
+  hr: 'HR Manager',
+  line_manager: 'Line Manager',
+  dotted_supervisor: 'Dotted Supervisor',
+  supervisor: 'Supervisor',
+  team_leader: 'Team Leader',
+  manager: 'Operations Manager',
+  sales_rep: 'Sales Representative',
+  employee: 'Employee',
+};
+
+export const ROLE_RANK: Record<OrgRole, number> = {
+  owner: 100,
+  admin: 90,
+  hr: 80,
+  line_manager: 70,
+  dotted_supervisor: 60,
+  supervisor: 50,
+  manager: 50,
+  team_leader: 40,
+  sales_rep: 20,
+  employee: 10,
+};
+
+export function getRoleRank(role: string | null | undefined): number {
+  if (!role) return 0;
+  return ROLE_RANK[role as OrgRole] ?? 0;
+}
+
+export function formatRoleLabel(role: string | null | undefined): string {
+  if (!role) return 'Employee';
+  return ROLE_LABELS[role as OrgRole] ?? role.replace(/_/g, ' ');
+}
+
+export function canManageRole(callerRole: string, targetRole: string): boolean {
+  if (callerRole === 'owner') return targetRole !== 'owner';
+  return getRoleRank(callerRole) > getRoleRank(targetRole);
+}
+
+export const ATTENDANCE_REVIEW_ROLES: OrgRole[] = [
+  'owner',
+  'admin',
+  'hr',
+  'line_manager',
+  'dotted_supervisor',
+  'supervisor',
+  'team_leader',
+  'manager',
+];
+
+export const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 
 export type PlanTier = 'free' | 'pro' | 'enterprise';
 
@@ -130,6 +209,7 @@ export interface OrganizationDTO {
   graceMinutes: number;
   breakMinutes: number;
   workingDays: string;
+  weekendDays?: string;
 }
 
 export interface MemberDTO {
@@ -151,6 +231,23 @@ export interface MemberDTO {
   email: string;
   avatarUrl: string | null;
   phone: string | null;
+}
+
+export interface LateRequestDTO {
+  id: number;
+  organizationId: number;
+  attendanceId: number;
+  memberId: number;
+  date: string;
+  reason: string;
+  status: 'pending' | 'approved' | 'rejected';
+  reviewerMemberId: number | null;
+  reviewNotes: string | null;
+  createdAt: string;
+  employeeName?: string;
+  employeeCode?: string | null;
+  location?: string | null;
+  jobTitle?: string;
 }
 
 export interface RolePermissionDTO {

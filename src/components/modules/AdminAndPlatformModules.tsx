@@ -1,5 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  Area,
+  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
@@ -12,14 +14,19 @@ import {
   Activity,
   Bell,
   Building2,
+  Camera,
   Check,
   CheckCheck,
+  Copy,
   CreditCard,
   DollarSign,
   Download,
+  Edit3,
+  Eye,
+  EyeOff,
   Globe,
   KeyRound,
-  Layers,
+  Lock,
   MessageSquare,
   Plus,
   Receipt,
@@ -27,18 +34,22 @@ import {
   Shield,
   Sliders,
   Trash2,
+  TrendingUp,
   Users,
   Workflow,
+  X,
 } from 'lucide-react';
 import { authFetch } from '../../lib/firebase.ts';
 import { downloadCsv, formatCurrency } from '../../lib/exportCsv.ts';
-import type {
-  MemberDTO,
-  OrganizationDTO,
-  OrgRole,
-  PlatformPlanDTO,
-  ProfileDTO,
-  RolePermissionDTO,
+import {
+  formatRoleLabel,
+  WEEKDAY_NAMES,
+  type MemberDTO,
+  type OrganizationDTO,
+  type OrgRole,
+  type PlatformPlanDTO,
+  type ProfileDTO,
+  type RolePermissionDTO,
 } from '../../shared/types.ts';
 import type { OverviewPayload } from './DashboardView.tsx';
 
@@ -90,6 +101,65 @@ interface SupportTicketRecord {
   createdAt: string;
 }
 
+interface VisitorAnalyticsPayload {
+  totalVisits: number;
+  uniqueVisitors: number;
+  todayVisits: number;
+  todayUnique: number;
+  topPages: Array<{ path: string; visits: number; uniqueVisitors: number }>;
+  dailyTrend: Array<{ date: string; visits: number; uniqueVisitors: number }>;
+  recentVisits: Array<{
+    id: number;
+    date: string;
+    path: string;
+    visitorId: string;
+    userEmail: string | null;
+    visitedAt: string;
+  }>;
+  bufferedPending: number;
+}
+
+interface PlatformOrgItem {
+  id: number;
+  name: string;
+  industry: string;
+  country: string;
+  website: string | null;
+  planTier: string;
+  billingCycle: string;
+  status: string;
+  attendanceStartTime: string;
+  attendanceEndTime: string;
+  graceMinutes: number;
+  weekendDays?: string;
+  ownerName: string;
+  ownerEmail: string;
+  memberCount: number;
+  nextBillingDate: string | null;
+  createdAt: string;
+}
+
+interface PlatformUserItem {
+  id: number;
+  fullName: string;
+  email: string;
+  phone: string | null;
+  avatarUrl: string | null;
+  isSuperAdmin: boolean;
+  hasPassword?: boolean;
+  savedPassword?: string | null;
+  workspaces?: Array<{ orgName: string; role: string }>;
+  createdAt: string;
+}
+
+interface ResetCodeItem {
+  id: number;
+  email: string;
+  code: string;
+  expiresAt: string;
+  createdAt: string;
+}
+
 interface PlatformOverviewPayload {
   stats: {
     totalCompanies: number;
@@ -103,30 +173,17 @@ interface PlatformOverviewPayload {
     arr: number;
     trialAccounts: number;
     cancelledSubscriptions: number;
+    totalVisits: number;
+    uniqueVisitors: number;
+    todayVisits: number;
+    todayUnique: number;
+    openTickets: number;
+    pendingResetCodes: number;
   };
-  planDistribution: Array<{ tier: string; count: number }>;
-  organizations: Array<{
-    id: number;
-    name: string;
-    industry: string;
-    country: string;
-    planTier: string;
-    billingCycle: string;
-    status: string;
-    ownerName: string;
-    ownerEmail: string;
-    memberCount: number;
-    nextBillingDate: string | null;
-    createdAt: string;
-  }>;
-  users: Array<{
-    id: number;
-    fullName: string;
-    email: string;
-    phone: string | null;
-    isSuperAdmin: boolean;
-    createdAt: string;
-  }>;
+  visitorAnalytics: VisitorAnalyticsPayload;
+  planDistribution: Array<{ tier: string; name?: string; count: number }>;
+  organizations: PlatformOrgItem[];
+  users: PlatformUserItem[];
   purchases: Array<{
     id: number;
     organizationId: number;
@@ -158,6 +215,7 @@ interface PlatformOverviewPayload {
     details: string | null;
     createdAt: string;
   }>;
+  resetCodes: ResetCodeItem[];
 }
 
 interface AdminPlatformModulesProps {
@@ -189,11 +247,75 @@ interface AdminPlatformModulesProps {
 
 type SuperAdminTab =
   | 'overview'
-  | 'purchases'
+  | 'visitors'
   | 'companies'
-  | 'plans'
   | 'users'
+  | 'plans'
+  | 'purchases'
   | 'support';
+
+const ROLE_ORDER: OrgRole[] = [
+  'owner',
+  'admin',
+  'hr',
+  'line_manager',
+  'dotted_supervisor',
+  'supervisor',
+  'team_leader',
+  'manager',
+  'sales_rep',
+  'employee',
+];
+
+function parseWeekends(raw?: string | null): string[] {
+  if (!raw) return ['Sat', 'Sun'];
+  return raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter((d) => (WEEKDAY_NAMES as readonly string[]).includes(d));
+}
+
+async function compressImageToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read the selected image file.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Unsupported or corrupted image file.'));
+      img.onload = () => {
+        const maxDim = 256;
+        let width = img.width;
+        let height = img.height;
+        if (width > maxDim || height > maxDim) {
+          if (width >= height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas image compression is unavailable.'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+        if (dataUrl.length > 480_000) {
+          reject(new Error('Compressed image is still too large. Please pick a smaller image.'));
+          return;
+        }
+        resolve(dataUrl);
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 export function AdminAndPlatformModules({
   section,
@@ -232,18 +354,46 @@ export function AdminAndPlatformModules({
   const [endTime, setEndTime] = useState(organization?.attendanceEndTime ?? '18:00');
   const [graceMin, setGraceMin] = useState(String(organization?.graceMinutes ?? 15));
   const [breakMin, setBreakMin] = useState(String(organization?.breakMinutes ?? 60));
+  const [weekendDays, setWeekendDays] = useState<string[]>(() =>
+    parseWeekends(organization?.weekendDays),
+  );
   const [settingsSaved, setSettingsSaved] = useState(false);
+
+  useEffect(() => {
+    if (organization) {
+      setOrgName(organization.name);
+      setOrgTimezone(organization.timezone);
+      setOrgCurrency(organization.currency);
+      setStartTime(organization.attendanceStartTime);
+      setEndTime(organization.attendanceEndTime);
+      setGraceMin(String(organization.graceMinutes));
+      setBreakMin(String(organization.breakMinutes));
+      setWeekendDays(parseWeekends(organization.weekendDays));
+    }
+  }, [organization]);
 
   // Support ticket form
   const [ticketSubj, setTicketSubj] = useState('');
   const [ticketPriority, setTicketPriority] = useState('Normal');
   const [ticketMsg, setTicketMsg] = useState('');
 
-  // Profile & Change Password form
+  // Profile & Photo Upload & Change Password form
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const [fullName, setFullName] = useState(profile.fullName);
   const [phone, setPhone] = useState(profile.phone ?? '');
   const [twoFactor, setTwoFactor] = useState(profile.twoFactorEnabled);
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(profile.avatarUrl);
+  const [avatarDirty, setAvatarDirty] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [profileSaved, setProfileSaved] = useState(false);
+
+  useEffect(() => {
+    setFullName(profile.fullName);
+    setPhone(profile.phone ?? '');
+    setTwoFactor(profile.twoFactorEnabled);
+    setAvatarPreview(profile.avatarUrl);
+    setAvatarDirty(false);
+  }, [profile]);
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -251,7 +401,7 @@ export function AdminAndPlatformModules({
   const [passwordSaved, setPasswordSaved] = useState<string | null>(null);
   const [passwordBusy, setPasswordBusy] = useState(false);
 
-  // Super Admin Control Center
+  // Super Admin Control Center State
   const [superTab, setSuperTab] = useState<SuperAdminTab>('overview');
   const [platformData, setPlatformData] = useState<PlatformOverviewPayload | null>(null);
   const [planEdits, setPlanEdits] = useState<Record<string, PlatformPlanDTO>>({});
@@ -259,6 +409,58 @@ export function AdminAndPlatformModules({
   const [planSavedTier, setPlanSavedTier] = useState<string | null>(null);
   const [confirmDeleteOrgId, setConfirmDeleteOrgId] = useState<number | null>(null);
   const [confirmDeleteUserId, setConfirmDeleteUserId] = useState<number | null>(null);
+  const [confirmDeletePlanTier, setConfirmDeletePlanTier] = useState<string | null>(null);
+  const [revealedPassIds, setRevealedPassIds] = useState<Record<number, boolean>>({});
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [userSearch, setUserSearch] = useState('');
+  const [companySearch, setCompanySearch] = useState('');
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+
+  // Create / Edit Company Modal
+  const [companyModalOpen, setCompanyModalOpen] = useState(false);
+  const [editingCompany, setEditingCompany] = useState<PlatformOrgItem | null>(null);
+  const [coName, setCoName] = useState('');
+  const [coIndustry, setCoIndustry] = useState('Software & Technology');
+  const [coCountry, setCoCountry] = useState('United States');
+  const [coWebsite, setCoWebsite] = useState('');
+  const [coPlanTier, setCoPlanTier] = useState('pro');
+  const [coBillingCycle, setCoBillingCycle] = useState<'monthly' | 'annual'>('monthly');
+  const [coStatus, setCoStatus] = useState<'active' | 'suspended'>('active');
+  const [coOwnerEmail, setCoOwnerEmail] = useState('');
+  const [coStartTime, setCoStartTime] = useState('09:00');
+  const [coEndTime, setCoEndTime] = useState('18:00');
+  const [coGraceMin, setCoGraceMin] = useState('15');
+  const [coWeekends, setCoWeekends] = useState('Sat,Sun');
+
+  // Create / Edit User Modal
+  const [userModalOpen, setUserModalOpen] = useState(false);
+  const [editingUser, setEditingUser] = useState<PlatformUserItem | null>(null);
+  const [uName, setUName] = useState('');
+  const [uEmail, setUEmail] = useState('');
+  const [uPhone, setUPhone] = useState('');
+  const [uPassword, setUPassword] = useState('');
+
+  // Create Plan Modal
+  const [createPlanOpen, setCreatePlanOpen] = useState(false);
+  const [npTier, setNpTier] = useState('');
+  const [npName, setNpName] = useState('');
+  const [npAudience, setNpAudience] = useState('For specialized teams');
+  const [npMonthly, setNpMonthly] = useState('149');
+  const [npAnnual, setNpAnnual] = useState('119');
+  const [npMaxSeats, setNpMaxSeats] = useState('150');
+  const [npStorage, setNpStorage] = useState('500 GB');
+  const [npFeatures, setNpFeatures] = useState('Full CRM, HR, Attendance, and Priority Support');
+
+  const flashNotice = (msg: string) => {
+    setStatusNotice(msg);
+    setTimeout(() => setStatusNotice(null), 2800);
+  };
+
+  const copyText = (key: string, text: string) => {
+    navigator.clipboard?.writeText(text);
+    setCopiedId(key);
+    setTimeout(() => setCopiedId(null), 1800);
+  };
 
   const loadPlatformData = async () => {
     try {
@@ -358,7 +560,7 @@ export function AdminAndPlatformModules({
     }
   };
 
-  const handleChangePlan = async (planTier: 'free' | 'pro' | 'enterprise') => {
+  const handleChangePlan = async (planTier: string) => {
     if (!organization) return;
     try {
       const res = await authFetch(
@@ -393,6 +595,7 @@ export function AdminAndPlatformModules({
             attendanceEndTime: endTime,
             graceMinutes: Number(graceMin) || 15,
             breakMinutes: Number(breakMin) || 60,
+            weekendDays: weekendDays.join(','),
           }),
         },
         organization.id,
@@ -431,18 +634,44 @@ export function AdminAndPlatformModules({
     }
   };
 
+  const handleAvatarSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      onError('Please upload a PNG, JPG, or WebP image file.');
+      return;
+    }
+    setUploadingAvatar(true);
+    try {
+      const compressed = await compressImageToDataUrl(file);
+      setAvatarPreview(compressed);
+      setAvatarDirty(true);
+    } catch (err: unknown) {
+      onError(err instanceof Error ? err.message : 'Could not process image.');
+    } finally {
+      setUploadingAvatar(false);
+      if (avatarInputRef.current) avatarInputRef.current.value = '';
+    }
+  };
+
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
+      const body: Record<string, unknown> = {
+        fullName,
+        phone,
+        twoFactorEnabled: twoFactor,
+      };
+      if (avatarDirty) {
+        body.avatarUrl = avatarPreview;
+      }
       const res = await authFetch('/api/me/profile', {
         method: 'PATCH',
-        body: JSON.stringify({
-          fullName,
-          phone,
-          twoFactorEnabled: twoFactor,
-        }),
+        body: JSON.stringify(body),
       });
-      if (!res.ok) throw new Error('Failed to save profile.');
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to save profile.');
+      setAvatarDirty(false);
       setProfileSaved(true);
       setTimeout(() => setProfileSaved(false), 2500);
       await onRefresh();
@@ -484,6 +713,87 @@ export function AdminAndPlatformModules({
     }
   };
 
+  // --- Super Admin CRUD handlers ---
+  const openCreateCompany = () => {
+    setEditingCompany(null);
+    setCoName('');
+    setCoIndustry('Software & Technology');
+    setCoCountry('United States');
+    setCoWebsite('');
+    setCoPlanTier('pro');
+    setCoBillingCycle('monthly');
+    setCoStatus('active');
+    setCoOwnerEmail('');
+    setCoStartTime('09:00');
+    setCoEndTime('18:00');
+    setCoGraceMin('15');
+    setCoWeekends('Sat,Sun');
+    setCompanyModalOpen(true);
+  };
+
+  const openEditCompany = (org: PlatformOrgItem) => {
+    setEditingCompany(org);
+    setCoName(org.name);
+    setCoIndustry(org.industry);
+    setCoCountry(org.country);
+    setCoWebsite(org.website ?? '');
+    setCoPlanTier(org.planTier);
+    setCoBillingCycle(org.billingCycle === 'annual' ? 'annual' : 'monthly');
+    setCoStatus(org.status === 'suspended' ? 'suspended' : 'active');
+    setCoOwnerEmail(org.ownerEmail);
+    setCoStartTime(org.attendanceStartTime || '09:00');
+    setCoEndTime(org.attendanceEndTime || '18:00');
+    setCoGraceMin(String(org.graceMinutes ?? 15));
+    setCoWeekends(org.weekendDays || 'Sat,Sun');
+    setCompanyModalOpen(true);
+  };
+
+  const handleSaveCompany = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const payload = editingCompany
+        ? {
+            name: coName,
+            industry: coIndustry,
+            country: coCountry,
+            website: coWebsite,
+            planTier: coPlanTier,
+            billingCycle: coBillingCycle,
+            status: coStatus,
+            attendanceStartTime: coStartTime,
+            attendanceEndTime: coEndTime,
+            graceMinutes: Number(coGraceMin) || 15,
+            weekendDays: coWeekends,
+          }
+        : {
+            name: coName,
+            industry: coIndustry,
+            country: coCountry,
+            website: coWebsite,
+            planTier: coPlanTier,
+            billingCycle: coBillingCycle,
+            ownerEmail: coOwnerEmail,
+          };
+
+      const res = await authFetch(
+        editingCompany
+          ? `/api/platform/organizations/${editingCompany.id}`
+          : '/api/platform/organizations',
+        {
+          method: editingCompany ? 'PATCH' : 'POST',
+          body: JSON.stringify(payload),
+        },
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not save company.');
+      setCompanyModalOpen(false);
+      flashNotice(editingCompany ? 'Company updated.' : 'Company created.');
+      await loadPlatformData();
+    } catch (err: unknown) {
+      onError(err instanceof Error ? err.message : 'Company save failed.');
+    }
+  };
+
   const handlePlatformOrgStatus = async (
     orgId: number,
     status: 'active' | 'suspended',
@@ -494,6 +804,7 @@ export function AdminAndPlatformModules({
         body: JSON.stringify({ status }),
       });
       if (!res.ok) throw new Error('Status update failed.');
+      flashNotice(`Company marked ${status}.`);
       await loadPlatformData();
     } catch (err: unknown) {
       onError(err instanceof Error ? err.message : 'Status update failed.');
@@ -507,6 +818,7 @@ export function AdminAndPlatformModules({
         body: JSON.stringify({ planTier, billingCycle: billingCycleVal }),
       });
       if (!res.ok) throw new Error('Failed to update organization plan.');
+      flashNotice('Company plan updated.');
       await loadPlatformData();
     } catch (err: unknown) {
       onError(err instanceof Error ? err.message : 'Plan update failed.');
@@ -520,9 +832,62 @@ export function AdminAndPlatformModules({
       });
       if (!res.ok) throw new Error('Failed to delete company.');
       setConfirmDeleteOrgId(null);
+      flashNotice('Company deleted.');
       await loadPlatformData();
     } catch (err: unknown) {
       onError(err instanceof Error ? err.message : 'Delete failed.');
+    }
+  };
+
+  const openCreateUser = () => {
+    setEditingUser(null);
+    setUName('');
+    setUEmail('');
+    setUPhone('');
+    setUPassword('');
+    setUserModalOpen(true);
+  };
+
+  const openEditUser = (u: PlatformUserItem) => {
+    setEditingUser(u);
+    setUName(u.fullName);
+    setUEmail(u.email);
+    setUPhone(u.phone ?? '');
+    setUPassword('');
+    setUserModalOpen(true);
+  };
+
+  const handleSaveUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await authFetch(
+        editingUser ? `/api/platform/users/${editingUser.id}` : '/api/platform/users',
+        {
+          method: editingUser ? 'PATCH' : 'POST',
+          body: JSON.stringify(
+            editingUser
+              ? {
+                  fullName: uName,
+                  email: uEmail,
+                  phone: uPhone,
+                  newPassword: uPassword || undefined,
+                }
+              : {
+                  fullName: uName,
+                  email: uEmail,
+                  phone: uPhone,
+                  password: uPassword,
+                },
+          ),
+        },
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not save user account.');
+      setUserModalOpen(false);
+      flashNotice(editingUser ? 'User account updated.' : 'User account created.');
+      await loadPlatformData();
+    } catch (err: unknown) {
+      onError(err instanceof Error ? err.message : 'User save failed.');
     }
   };
 
@@ -534,9 +899,38 @@ export function AdminAndPlatformModules({
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || 'Failed to delete user.');
       setConfirmDeleteUserId(null);
+      flashNotice('User deleted.');
       await loadPlatformData();
     } catch (err: unknown) {
       onError(err instanceof Error ? err.message : 'Delete user failed.');
+    }
+  };
+
+  const handleCreatePlatformPlan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await authFetch('/api/platform/plans', {
+        method: 'POST',
+        body: JSON.stringify({
+          tier: npTier.trim().toLowerCase(),
+          name: npName.trim(),
+          audience: npAudience.trim(),
+          monthlyPriceCents: (Number(npMonthly) || 0) * 100,
+          annualPriceCents: (Number(npAnnual) || 0) * 100,
+          maxEmployees: Number(npMaxSeats) || 50,
+          storageLabel: npStorage.trim(),
+          featuresSummary: npFeatures.trim(),
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || 'Failed to create plan.');
+      setCreatePlanOpen(false);
+      setNpTier('');
+      setNpName('');
+      flashNotice('New website plan published.');
+      await loadPlatformData();
+    } catch (err: unknown) {
+      onError(err instanceof Error ? err.message : 'Create plan failed.');
     }
   };
 
@@ -559,12 +953,51 @@ export function AdminAndPlatformModules({
       });
       if (!res.ok) throw new Error('Failed to update plan configuration.');
       setPlanSavedTier(tier);
+      flashNotice(`Plan "${edited.name}" saved.`);
       setTimeout(() => setPlanSavedTier(null), 2500);
       await loadPlatformData();
     } catch (err: unknown) {
       onError(err instanceof Error ? err.message : 'Plan save failed.');
     } finally {
       setSavingPlanTier(null);
+    }
+  };
+
+  const handleDeletePlatformPlan = async (tier: string) => {
+    try {
+      const res = await authFetch(`/api/platform/plans/${tier}`, { method: 'DELETE' });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || 'Cannot delete plan.');
+      setConfirmDeletePlanTier(null);
+      flashNotice('Plan removed.');
+      await loadPlatformData();
+    } catch (err: unknown) {
+      onError(err instanceof Error ? err.message : 'Delete plan failed.');
+    }
+  };
+
+  const handleUpdatePurchaseStatus = async (id: number, status: 'paid' | 'pending' | 'refunded') => {
+    try {
+      const res = await authFetch(`/api/platform/purchases/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+      if (!res.ok) throw new Error('Failed to update payment status.');
+      flashNotice('Purchase status updated.');
+      await loadPlatformData();
+    } catch (err: unknown) {
+      onError(err instanceof Error ? err.message : 'Purchase update failed.');
+    }
+  };
+
+  const handleDeletePurchase = async (id: number) => {
+    try {
+      const res = await authFetch(`/api/platform/purchases/${id}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('Failed to delete purchase record.');
+      flashNotice('Purchase record deleted.');
+      await loadPlatformData();
+    } catch (err: unknown) {
+      onError(err instanceof Error ? err.message : 'Delete failed.');
     }
   };
 
@@ -581,6 +1014,31 @@ export function AdminAndPlatformModules({
       await loadPlatformData();
     } catch (err: unknown) {
       onError(err instanceof Error ? err.message : 'Ticket update failed.');
+    }
+  };
+
+  const handleDeleteTicket = async (ticketId: number) => {
+    try {
+      const res = await authFetch(`/api/platform/support-tickets/${ticketId}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) throw new Error('Failed to delete ticket.');
+      flashNotice('Ticket deleted.');
+      await loadPlatformData();
+    } catch (err: unknown) {
+      onError(err instanceof Error ? err.message : 'Ticket delete failed.');
+    }
+  };
+
+  const handleDeleteAuditLog = async (logId: number) => {
+    try {
+      const res = await authFetch(`/api/platform/audit-logs/${logId}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) throw new Error('Failed to delete audit log.');
+      await loadPlatformData();
+    } catch (err: unknown) {
+      onError(err instanceof Error ? err.message : 'Log delete failed.');
     }
   };
 
@@ -866,7 +1324,7 @@ export function AdminAndPlatformModules({
                   <div>
                     <div className="font-medium text-slate-900">{inv.email}</div>
                     <div className="text-slate-500">
-                      Role: <span className="capitalize">{inv.role.replace('_', ' ')}</span> · Token:{' '}
+                      Role: <span className="font-medium">{formatRoleLabel(inv.role)}</span> · Token:{' '}
                       <span className="font-mono-num text-emerald-700">{inv.token}</span>
                     </div>
                   </div>
@@ -898,25 +1356,28 @@ export function AdminAndPlatformModules({
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-2">
               <Shield className="w-4 h-4 text-emerald-600" />
-              <h3 className="font-display text-sm font-semibold text-slate-900">
-                Role-Based Access Control Matrix
-              </h3>
+              <div>
+                <h3 className="font-display text-sm font-semibold text-slate-900">
+                  Role-Based Access Control Matrix
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Hierarchy: Main Admin → Company Admin → HR Manager → Line Manager → Dotted Supervisor → Supervisor → Team Leader → Employee
+                </p>
+              </div>
             </div>
             <div className="flex flex-wrap p-1 rounded-lg bg-slate-100 border border-slate-200 text-xs gap-1">
-              {(
-                ['owner', 'admin', 'hr', 'supervisor', 'team_leader', 'manager', 'sales_rep', 'employee'] as OrgRole[]
-              ).map((r) => (
+              {ROLE_ORDER.map((r) => (
                 <button
                   key={r}
                   type="button"
                   onClick={() => setPermRole(r)}
-                  className={`px-2.5 py-1 rounded capitalize ${
+                  className={`px-2.5 py-1 rounded transition-colors ${
                     permRole === r
                       ? 'bg-emerald-600 text-white font-medium'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  {r.replace('_', ' ')}
+                  {formatRoleLabel(r)}
                 </button>
               ))}
             </div>
@@ -934,26 +1395,34 @@ export function AdminAndPlatformModules({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {rolePerms.map((p) => (
-                  <tr key={p.id} className="hover:bg-slate-50">
-                    <td className="py-2.5 px-3 capitalize text-slate-900 font-medium">
-                      {p.module}
+                {rolePerms.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-6 text-center text-slate-500">
+                      Permissions will appear once this workspace initializes role rows.
                     </td>
-                    {(['canView', 'canCreate', 'canEdit', 'canDelete'] as const).map(
-                      (field) => (
-                        <td key={field} className="py-2.5 px-3">
-                          <input
-                            type="checkbox"
-                            checked={p[field]}
-                            disabled={permRole === 'owner'}
-                            onChange={() => handleTogglePermission(p, field)}
-                            className="accent-emerald-600 cursor-pointer"
-                          />
-                        </td>
-                      ),
-                    )}
                   </tr>
-                ))}
+                ) : (
+                  rolePerms.map((p) => (
+                    <tr key={p.id} className="hover:bg-slate-50">
+                      <td className="py-2.5 px-3 capitalize text-slate-900 font-medium">
+                        {p.module}
+                      </td>
+                      {(['canView', 'canCreate', 'canEdit', 'canDelete'] as const).map(
+                        (field) => (
+                          <td key={field} className="py-2.5 px-3">
+                            <input
+                              type="checkbox"
+                              checked={p[field]}
+                              disabled={permRole === 'owner'}
+                              onChange={() => handleTogglePermission(p, field)}
+                              className="accent-emerald-600 cursor-pointer"
+                            />
+                          </td>
+                        ),
+                      )}
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -1070,9 +1539,7 @@ export function AdminAndPlatformModules({
                     isCurrent ||
                     (currentMember?.role !== 'owner' && currentMember?.role !== 'admin')
                   }
-                  onClick={() =>
-                    handleChangePlan(p.tier as 'free' | 'pro' | 'enterprise')
-                  }
+                  onClick={() => handleChangePlan(p.tier)}
                   className={`w-full py-2 rounded-lg text-xs font-semibold ${
                     isCurrent
                       ? 'bg-emerald-100 text-emerald-800 cursor-default'
@@ -1132,6 +1599,12 @@ export function AdminAndPlatformModules({
 
   // WORKSPACE SETTINGS & SUPPORT
   if (section === 'settings') {
+    const toggleWeekendDay = (day: string) => {
+      setWeekendDays((prev) =>
+        prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day],
+      );
+    };
+
     return (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <form
@@ -1223,6 +1696,28 @@ export function AdminAndPlatformModules({
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900 font-mono-num"
               />
             </div>
+            <div className="sm:col-span-2">
+              <label className="block text-slate-700 font-medium mb-1.5">Weekly Weekend Days</label>
+              <div className="flex flex-wrap gap-1.5">
+                {WEEKDAY_NAMES.map((day) => {
+                  const selected = weekendDays.includes(day);
+                  return (
+                    <button
+                      key={day}
+                      type="button"
+                      onClick={() => toggleWeekendDay(day)}
+                      className={`px-3 py-1.5 rounded-lg font-semibold border transition-colors ${
+                        selected
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-emerald-400'
+                      }`}
+                    >
+                      {day}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
 
           <button
@@ -1289,46 +1784,92 @@ export function AdminAndPlatformModules({
     );
   }
 
-  // USER PROFILE + SELF-SERVICE PASSWORD CHANGE (ALL ROLES)
+  // USER PROFILE + IMAGE UPLOAD + SELF-SERVICE PASSWORD CHANGE (ALL ROLES)
   if (section === 'profile') {
     return (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 max-w-5xl">
         <form
           onSubmit={handleSaveProfile}
-          className="lg:col-span-6 p-6 rounded-xl bg-white border border-slate-200 space-y-4 text-xs shadow-xs"
+          className="lg:col-span-6 p-6 rounded-xl bg-white border border-slate-200 space-y-5 text-xs shadow-xs"
         >
-          <div className="flex items-center justify-between border-b border-slate-200 pb-4">
-            <div className="flex items-center gap-3">
-              {profile.avatarUrl ? (
-                <img
-                  src={profile.avatarUrl}
-                  alt={profile.fullName}
-                  referrerPolicy="no-referrer"
-                  className="w-12 h-12 rounded-full object-cover border border-slate-200"
-                />
-              ) : (
-                <div className="w-12 h-12 rounded-full bg-emerald-100 border border-emerald-200 flex items-center justify-center text-sm font-bold text-emerald-700">
-                  {profile.fullName.slice(0, 2).toUpperCase()}
-                </div>
-              )}
-              <div>
-                <h2 className="font-display text-base font-bold text-slate-900">
+          <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-4">
+            <div className="flex items-center gap-4 min-w-0">
+              <div className="relative shrink-0">
+                {avatarPreview ? (
+                  <img
+                    src={avatarPreview}
+                    alt={profile.fullName}
+                    referrerPolicy="no-referrer"
+                    className="w-16 h-16 rounded-full object-cover border-2 border-emerald-200 shadow-xs"
+                  />
+                ) : (
+                  <div className="w-16 h-16 rounded-full bg-emerald-100 border-2 border-emerald-200 flex items-center justify-center text-lg font-bold text-emerald-700">
+                    {profile.fullName.slice(0, 2).toUpperCase()}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => avatarInputRef.current?.click()}
+                  aria-label="Upload profile picture"
+                  className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center border-2 border-white shadow-sm"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="min-w-0">
+                <h2 className="font-display text-base font-bold text-slate-900 truncate">
                   {profile.fullName}
                 </h2>
-                <p className="text-slate-500">{profile.email}</p>
+                <p className="text-slate-500 truncate">{profile.email}</p>
                 {currentMember && (
-                  <p className="text-[11px] font-medium text-emerald-700 capitalize mt-0.5">
-                    Role: {currentMember.role.replace('_', ' ')} · {currentMember.jobTitle}
+                  <p className="text-[11px] font-medium text-emerald-700 mt-0.5 truncate">
+                    {formatRoleLabel(currentMember.role)} · {currentMember.jobTitle}
+                    {currentMember.employeeCode ? ` · ${currentMember.employeeCode}` : ''}
                   </p>
                 )}
+                <div className="flex items-center gap-2 mt-2">
+                  <input
+                    ref={avatarInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={handleAvatarSelected}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={uploadingAvatar}
+                    onClick={() => avatarInputRef.current?.click()}
+                    className="px-2.5 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 font-semibold text-[11px]"
+                  >
+                    {uploadingAvatar ? 'Processing...' : avatarPreview ? 'Change Photo' : 'Upload Photo'}
+                  </button>
+                  {avatarPreview && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAvatarPreview(null);
+                        setAvatarDirty(true);
+                      }}
+                      className="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-red-50 text-slate-600 hover:text-red-600 font-medium text-[11px]"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
             {profileSaved && (
-              <span className="text-emerald-700 font-medium flex items-center gap-1">
-                <Check className="w-3.5 h-3.5" /> Updated
+              <span className="text-emerald-700 font-semibold flex items-center gap-1 shrink-0">
+                <Check className="w-3.5 h-3.5" /> Saved
               </span>
             )}
           </div>
+
+          {avatarDirty && (
+            <div className="px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px]">
+              Photo updated in preview — click <strong>Save Profile</strong> below to apply permanently.
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
@@ -1352,7 +1893,7 @@ export function AdminAndPlatformModules({
             </div>
           </div>
 
-          <div className="pt-2">
+          <div className="pt-1">
             <label className="flex items-center gap-2.5 text-slate-700 cursor-pointer">
               <input
                 type="checkbox"
@@ -1381,18 +1922,15 @@ export function AdminAndPlatformModules({
           </div>
         </form>
 
-        {/* Change Password Card for HR, Supervisor, Team Leader, Employee, Admin */}
         <form
           onSubmit={handleChangeOwnPassword}
           className="lg:col-span-6 p-6 rounded-xl bg-white border border-slate-200 space-y-4 text-xs shadow-xs"
         >
-          <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-            <div className="flex items-center gap-2">
-              <KeyRound className="w-4 h-4 text-emerald-600" />
-              <h3 className="font-display text-base font-semibold text-slate-900">
-                Change Login Password
-              </h3>
-            </div>
+          <div className="flex items-center gap-2 border-b border-slate-200 pb-3">
+            <KeyRound className="w-4 h-4 text-emerald-600" />
+            <h3 className="font-display text-base font-semibold text-slate-900">
+              Change Login Password
+            </h3>
           </div>
 
           <p className="text-slate-500 leading-relaxed">
@@ -1458,44 +1996,86 @@ export function AdminAndPlatformModules({
     );
   }
 
-  // PRIVATE SUPER ADMIN CONTROL CENTER (STANDALONE PLATFORM PORTAL)
-  const navTabs: Array<{ id: SuperAdminTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+  // =========================================================================
+  // EXECUTIVE SUPER ADMIN CONTROL CENTER (STANDALONE PLATFORM PORTAL)
+  // =========================================================================
+  const navTabs: Array<{
+    id: SuperAdminTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    badge?: number;
+  }> = [
     { id: 'overview', label: 'Overview', icon: Globe },
-    { id: 'purchases', label: 'Purchase Ledger', icon: Receipt },
+    { id: 'visitors', label: 'Live Visitors', icon: TrendingUp },
     { id: 'companies', label: 'Companies', icon: Building2 },
-    { id: 'plans', label: 'Website Plans', icon: Sliders },
-    { id: 'users', label: 'Users', icon: Users },
-    { id: 'support', label: 'Tickets & Logs', icon: MessageSquare },
+    {
+      id: 'users',
+      label: 'Users & Vault',
+      icon: Lock,
+      badge: platformData?.stats.pendingResetCodes || undefined,
+    },
+    { id: 'plans', label: 'Plans', icon: Sliders },
+    { id: 'purchases', label: 'Purchases', icon: Receipt },
+    {
+      id: 'support',
+      label: 'Tickets & Logs',
+      icon: MessageSquare,
+      badge: platformData?.stats.openTickets || undefined,
+    },
   ];
+
+  const filteredCompanies = (platformData?.organizations ?? []).filter((o) => {
+    const q = companySearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      o.name.toLowerCase().includes(q) ||
+      o.ownerEmail.toLowerCase().includes(q) ||
+      o.industry.toLowerCase().includes(q)
+    );
+  });
+
+  const filteredUsers = (platformData?.users ?? []).filter((u) => {
+    const q = userSearch.trim().toLowerCase();
+    if (!q) return true;
+    return u.fullName.toLowerCase().includes(q) || u.email.toLowerCase().includes(q);
+  });
 
   return (
     <div className="space-y-6">
-      {/* Control Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700">
-            <Globe className="w-3.5 h-3.5" />
-            <span>Private Owner Platform Portal</span>
+      {/* Executive Header Banner */}
+      <div className="p-6 rounded-2xl bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-900 text-white shadow-lg flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
+            <Shield className="w-3.5 h-3.5" />
+            <span>Aetheris Executive Platform Governance</span>
           </div>
-          <h2 className="font-display text-2xl font-bold text-slate-900 mt-1">
-            Platform Super Admin Control Center
+          <h2 className="font-display text-2xl font-bold tracking-tight">
+            Super Admin Command Center
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Complete website governance: plan pricing, customer purchases, registered companies, users, and support tickets
+          <p className="text-xs text-emerald-100/80 max-w-2xl">
+            Full lifecycle control over tenant companies, user accounts &amp; saved password vault, active reset codes, plans, billing ledger, support queue, and live website traffic.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={loadPlatformData}
-          className="px-3.5 py-2 rounded-lg bg-white border border-slate-200 hover:border-emerald-300 text-xs font-medium text-slate-700 flex items-center gap-1.5 shadow-xs"
-        >
-          <RefreshCw className="w-3.5 h-3.5 text-emerald-600" />
-          <span>Refresh Live Data</span>
-        </button>
+        <div className="flex items-center gap-2.5">
+          {statusNotice && (
+            <span className="px-3 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-xs font-medium text-emerald-100 flex items-center gap-1.5">
+              <Check className="w-3.5 h-3.5" />
+              {statusNotice}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={loadPlatformData}
+            className="px-4 py-2 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white flex items-center gap-1.5 transition-colors"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Refresh Live Data</span>
+          </button>
+        </div>
       </div>
 
-      {/* Sub-Navigation Tabs */}
+      {/* Sub-Navigation Bar */}
       <div className="flex flex-wrap gap-1.5 p-1.5 rounded-xl bg-white border border-slate-200 shadow-xs">
         {navTabs.map((tab) => {
           const Icon = tab.icon;
@@ -1507,20 +2087,29 @@ export function AdminAndPlatformModules({
               onClick={() => setSuperTab(tab.id)}
               className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors ${
                 active
-                  ? 'bg-emerald-600 text-white'
+                  ? 'bg-emerald-600 text-white shadow-xs'
                   : 'text-slate-600 hover:bg-emerald-50 hover:text-emerald-800'
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
               <span>{tab.label}</span>
+              {tab.badge ? (
+                <span
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-mono-num font-bold ${
+                    active ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {tab.badge}
+                </span>
+              ) : null}
             </button>
           );
         })}
       </div>
 
       {!platformData ? (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          {Array.from({ length: 4 }).map((_, i) => (
+        <div className="grid grid-cols-2 lg:grid-cols-6 gap-4">
+          {Array.from({ length: 6 }).map((_, i) => (
             <div
               key={i}
               className="h-28 rounded-xl bg-white border border-slate-200 animate-pulse"
@@ -1529,78 +2118,143 @@ export function AdminAndPlatformModules({
         </div>
       ) : (
         <>
-          {/* TAB 1: OVERVIEW */}
+          {/* TAB 1: EXECUTIVE OVERVIEW */}
           {superTab === 'overview' && (
             <div className="space-y-6">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="p-5 rounded-xl bg-white border border-slate-200 space-y-2 shadow-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-slate-500">Monthly Recurring Revenue</span>
-                    <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center">
-                      <DollarSign className="w-4 h-4 text-emerald-600" />
-                    </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+                <div className="p-4 rounded-xl bg-white border border-slate-200 space-y-1.5 shadow-xs">
+                  <div className="flex items-center justify-between text-[11px] font-medium text-slate-500">
+                    <span>MRR</span>
+                    <DollarSign className="w-3.5 h-3.5 text-emerald-600" />
                   </div>
                   <div className="font-mono-num text-2xl font-bold text-emerald-700">
                     ${platformData.stats.mrr.toLocaleString()}
                   </div>
-                  <div className="font-mono-num text-xs text-slate-500">
-                    ARR ${platformData.stats.arr.toLocaleString()} · Collected $
-                    {platformData.stats.totalRevenueCollected.toLocaleString()}
+                  <div className="font-mono-num text-[11px] text-slate-500">
+                    ARR ${platformData.stats.arr.toLocaleString()}
                   </div>
                 </div>
 
-                <div className="p-5 rounded-xl bg-white border border-slate-200 space-y-2 shadow-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-slate-500">Registered Companies</span>
-                    <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center">
-                      <Building2 className="w-4 h-4 text-emerald-600" />
-                    </div>
+                <div className="p-4 rounded-xl bg-white border border-slate-200 space-y-1.5 shadow-xs">
+                  <div className="flex items-center justify-between text-[11px] font-medium text-slate-500">
+                    <span>Companies</span>
+                    <Building2 className="w-3.5 h-3.5 text-emerald-600" />
                   </div>
                   <div className="font-mono-num text-2xl font-bold text-slate-900">
                     {platformData.stats.totalCompanies}
                   </div>
-                  <div className="text-xs text-emerald-700">
-                    {platformData.stats.activeCompanies} active workspaces
+                  <div className="text-[11px] text-emerald-700 font-medium">
+                    {platformData.stats.activeCompanies} active
                   </div>
                 </div>
 
-                <div className="p-5 rounded-xl bg-white border border-slate-200 space-y-2 shadow-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-slate-500">Plan Purchases</span>
-                    <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center">
-                      <Receipt className="w-4 h-4 text-emerald-600" />
-                    </div>
-                  </div>
-                  <div className="font-mono-num text-2xl font-bold text-slate-900">
-                    {platformData.stats.totalPurchases}
-                  </div>
-                  <div className="text-xs text-slate-500">
-                    {platformData.stats.totalSubscriptions} total subscription records
-                  </div>
-                </div>
-
-                <div className="p-5 rounded-xl bg-white border border-slate-200 space-y-2 shadow-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-slate-500">Registered Users</span>
-                    <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center">
-                      <Users className="w-4 h-4 text-emerald-600" />
-                    </div>
+                <div className="p-4 rounded-xl bg-white border border-slate-200 space-y-1.5 shadow-xs">
+                  <div className="flex items-center justify-between text-[11px] font-medium text-slate-500">
+                    <span>Users &amp; Seats</span>
+                    <Users className="w-3.5 h-3.5 text-emerald-600" />
                   </div>
                   <div className="font-mono-num text-2xl font-bold text-slate-900">
                     {platformData.stats.totalUsers}
                   </div>
-                  <div className="text-xs text-slate-500">
-                    {platformData.stats.totalMemberships} employee seats active
+                  <div className="text-[11px] text-slate-500">
+                    {platformData.stats.totalMemberships} active seats
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-xl bg-white border border-slate-200 space-y-1.5 shadow-xs">
+                  <div className="flex items-center justify-between text-[11px] font-medium text-slate-500">
+                    <span>Total Visits</span>
+                    <TrendingUp className="w-3.5 h-3.5 text-teal-600" />
+                  </div>
+                  <div className="font-mono-num text-2xl font-bold text-slate-900">
+                    {platformData.stats.totalVisits.toLocaleString()}
+                  </div>
+                  <div className="text-[11px] text-teal-700 font-medium">
+                    {platformData.stats.todayVisits.toLocaleString()} today
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-xl bg-white border border-slate-200 space-y-1.5 shadow-xs">
+                  <div className="flex items-center justify-between text-[11px] font-medium text-slate-500">
+                    <span>Unique Visitors</span>
+                    <Eye className="w-3.5 h-3.5 text-emerald-600" />
+                  </div>
+                  <div className="font-mono-num text-2xl font-bold text-slate-900">
+                    {platformData.stats.uniqueVisitors.toLocaleString()}
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    {platformData.stats.todayUnique.toLocaleString()} today unique
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-xl bg-white border border-slate-200 space-y-1.5 shadow-xs">
+                  <div className="flex items-center justify-between text-[11px] font-medium text-slate-500">
+                    <span>Action Items</span>
+                    <KeyRound className="w-3.5 h-3.5 text-amber-600" />
+                  </div>
+                  <div className="font-mono-num text-2xl font-bold text-slate-900">
+                    {platformData.stats.openTickets + platformData.stats.pendingResetCodes}
+                  </div>
+                  <div className="text-[11px] text-amber-700 font-medium">
+                    {platformData.stats.openTickets} tickets · {platformData.stats.pendingResetCodes} resets
                   </div>
                 </div>
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <div className="lg:col-span-7 p-5 rounded-xl bg-white border border-slate-200 shadow-xs">
+                  <div className="flex items-center justify-between mb-4">
+                    <h3 className="font-display text-sm font-semibold text-slate-900">
+                      Website Traffic Trend (Last 14 Days)
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setSuperTab('visitors')}
+                      className="text-xs font-medium text-emerald-700 hover:underline"
+                    >
+                      Open visitor analytics
+                    </button>
+                  </div>
+                  <div className="h-60">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart data={platformData.visitorAnalytics?.dailyTrend ?? []}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                        <XAxis dataKey="date" stroke="#64748b" fontSize={11} />
+                        <YAxis stroke="#64748b" fontSize={11} allowDecimals={false} />
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: '#ffffff',
+                            borderColor: '#cbd5e1',
+                            fontSize: '12px',
+                            borderRadius: '8px',
+                          }}
+                        />
+                        <Area
+                          type="monotone"
+                          dataKey="visits"
+                          stroke="#16a34a"
+                          fill="#bbf7d0"
+                          strokeWidth={2}
+                          name="Total Visits"
+                        />
+                        <Area
+                          type="monotone"
+                          dataKey="uniqueVisitors"
+                          stroke="#0d9488"
+                          fill="#99f6e4"
+                          strokeWidth={2}
+                          name="Unique Visitors"
+                        />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+
                 <div className="lg:col-span-5 p-5 rounded-xl bg-white border border-slate-200 shadow-xs">
                   <h3 className="font-display text-sm font-semibold text-slate-900 mb-4">
                     Companies by Plan Tier
                   </h3>
-                  <div className="h-56">
+                  <div className="h-60">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={platformData.planDistribution ?? []}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
@@ -1611,12 +2265,37 @@ export function AdminAndPlatformModules({
                             backgroundColor: '#ffffff',
                             borderColor: '#cbd5e1',
                             fontSize: '12px',
+                            borderRadius: '8px',
                           }}
                         />
-                        <Bar dataKey="count" fill="#16a34a" radius={[4, 4, 0, 0]} name="Companies" />
+                        <Bar dataKey="count" fill="#16a34a" radius={[6, 6, 0, 0]} name="Companies" />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <div className="lg:col-span-5 p-5 rounded-xl bg-white border border-slate-200 space-y-3 shadow-xs">
+                  <h3 className="font-display text-sm font-semibold text-slate-900">
+                    Top Visited Pages
+                  </h3>
+                  {(platformData.visitorAnalytics?.topPages ?? []).length === 0 ? (
+                    <p className="py-8 text-center text-xs text-slate-500">
+                      Visit counts appear here automatically as people browse.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-slate-100 text-xs">
+                      {platformData.visitorAnalytics.topPages.slice(0, 6).map((pg) => (
+                        <div key={pg.path} className="py-2 flex items-center justify-between gap-3">
+                          <span className="font-mono-num text-slate-800 truncate">{pg.path}</span>
+                          <span className="font-mono-num text-emerald-700 font-semibold shrink-0">
+                            {pg.visits} views ({pg.uniqueVisitors} uniq)
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div className="lg:col-span-7 p-5 rounded-xl bg-white border border-slate-200 space-y-3 shadow-xs">
@@ -1629,11 +2308,11 @@ export function AdminAndPlatformModules({
                       onClick={() => setSuperTab('purchases')}
                       className="text-xs font-medium text-emerald-700 hover:underline"
                     >
-                      View full ledger
+                      Manage all purchases
                     </button>
                   </div>
                   {platformData.purchases.length === 0 ? (
-                    <p className="py-10 text-center text-xs text-slate-500">
+                    <p className="py-8 text-center text-xs text-slate-500">
                       No paid plan purchases recorded yet.
                     </p>
                   ) : (
@@ -1665,80 +2344,155 @@ export function AdminAndPlatformModules({
             </div>
           )}
 
-          {/* TAB 2: PURCHASE LEDGER */}
-          {superTab === 'purchases' && (
-            <div className="rounded-xl bg-white border border-slate-200 overflow-hidden shadow-xs">
-              <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h3 className="font-display text-sm font-semibold text-slate-900">
-                    Plan Purchase &amp; Payment History ({platformData.purchases.length})
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    Full record of who purchased each subscription, their company, invoice ID, and exact purchase timestamp
-                  </p>
+          {/* TAB 2: LIVE WEBSITE VISITOR ANALYTICS */}
+          {superTab === 'visitors' && (
+            <div className="space-y-5">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-xs">
+                  <div className="text-[11px] font-medium text-slate-500">All-Time Visits</div>
+                  <div className="font-mono-num text-2xl font-bold text-emerald-700 mt-1">
+                    {platformData.visitorAnalytics.totalVisits.toLocaleString()}
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => downloadCsv('platform-purchases.csv', platformData.purchases)}
-                  className="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-medium text-slate-700 flex items-center gap-1.5"
-                >
-                  <Download className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Export Ledger CSV</span>
-                </button>
+                <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-xs">
+                  <div className="text-[11px] font-medium text-slate-500">Unique Visitors</div>
+                  <div className="font-mono-num text-2xl font-bold text-slate-900 mt-1">
+                    {platformData.visitorAnalytics.uniqueVisitors.toLocaleString()}
+                  </div>
+                </div>
+                <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-xs">
+                  <div className="text-[11px] font-medium text-slate-500">Today&apos;s Visits</div>
+                  <div className="font-mono-num text-2xl font-bold text-teal-700 mt-1">
+                    {platformData.visitorAnalytics.todayVisits.toLocaleString()}
+                  </div>
+                </div>
+                <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-xs">
+                  <div className="text-[11px] font-medium text-slate-500">Today Unique</div>
+                  <div className="font-mono-num text-2xl font-bold text-slate-900 mt-1">
+                    {platformData.visitorAnalytics.todayUnique.toLocaleString()}
+                  </div>
+                </div>
               </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-slate-200 text-slate-500 bg-slate-50">
-                    <tr>
-                      <th className="py-3 px-4 font-medium">Buyer Name &amp; Email</th>
-                      <th className="py-3 px-4 font-medium">Company</th>
-                      <th className="py-3 px-4 font-medium">Plan &amp; Cycle</th>
-                      <th className="py-3 px-4 font-medium">Invoice #</th>
-                      <th className="py-3 px-4 font-medium">Amount</th>
-                      <th className="py-3 px-4 font-medium text-right">Purchase Date &amp; Time</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {platformData.purchases.length === 0 ? (
+
+              <div className="p-5 rounded-xl bg-white border border-slate-200 shadow-xs">
+                <h3 className="font-display text-sm font-semibold text-slate-900 mb-4">
+                  Daily Traffic &amp; Unique Visitors
+                </h3>
+                <div className="h-64">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={platformData.visitorAnalytics.dailyTrend}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                      <XAxis dataKey="date" stroke="#64748b" fontSize={11} />
+                      <YAxis stroke="#64748b" fontSize={11} allowDecimals={false} />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: '#ffffff',
+                          borderColor: '#cbd5e1',
+                          fontSize: '12px',
+                        }}
+                      />
+                      <Area type="monotone" dataKey="visits" stroke="#16a34a" fill="#bbf7d0" strokeWidth={2} name="Visits" />
+                      <Area type="monotone" dataKey="uniqueVisitors" stroke="#0d9488" fill="#99f6e4" strokeWidth={2} name="Unique" />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <div className="lg:col-span-5 rounded-xl bg-white border border-slate-200 overflow-hidden shadow-xs">
+                  <div className="p-4 border-b border-slate-200 font-display text-sm font-semibold text-slate-900">
+                    Top Pages Breakdown
+                  </div>
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-500">
                       <tr>
-                        <td colSpan={6} className="py-10 text-center text-slate-500">
-                          No plan purchases yet.
-                        </td>
+                        <th className="py-2.5 px-4 font-medium">Path</th>
+                        <th className="py-2.5 px-4 font-medium text-right">Visits</th>
+                        <th className="py-2.5 px-4 font-medium text-right">Unique</th>
                       </tr>
-                    ) : (
-                      platformData.purchases.map((p) => (
-                        <tr key={p.id} className="hover:bg-slate-50">
-                          <td className="py-3 px-4">
-                            <div className="font-semibold text-slate-900">{p.buyerName}</div>
-                            <div className="text-slate-500">{p.buyerEmail}</div>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {platformData.visitorAnalytics.topPages.map((pg) => (
+                        <tr key={pg.path}>
+                          <td className="py-2.5 px-4 font-mono-num text-slate-800">{pg.path}</td>
+                          <td className="py-2.5 px-4 font-mono-num font-semibold text-emerald-700 text-right">
+                            {pg.visits}
                           </td>
-                          <td className="py-3 px-4 font-medium text-slate-800">{p.companyName}</td>
-                          <td className="py-3 px-4 capitalize text-emerald-700 font-medium">
-                            {p.planTier} · {p.billingCycle}
-                          </td>
-                          <td className="py-3 px-4 font-mono-num text-slate-600">
-                            {p.invoiceNumber}
-                          </td>
-                          <td className="py-3 px-4 font-mono-num font-bold text-emerald-700">
-                            {formatCurrency(Math.round(p.amountCents / 100), p.currency)}
-                          </td>
-                          <td className="py-3 px-4 text-right font-mono-num text-slate-500">
-                            {new Date(p.paidAt).toLocaleString()}
+                          <td className="py-2.5 px-4 font-mono-num text-slate-600 text-right">
+                            {pg.uniqueVisitors}
                           </td>
                         </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="lg:col-span-7 rounded-xl bg-white border border-slate-200 overflow-hidden shadow-xs">
+                  <div className="p-4 border-b border-slate-200 font-display text-sm font-semibold text-slate-900">
+                    Recent Unique Visits Log
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 border-b border-slate-200 text-slate-500">
+                        <tr>
+                          <th className="py-2.5 px-4 font-medium">Page</th>
+                          <th className="py-2.5 px-4 font-medium">Visitor ID</th>
+                          <th className="py-2.5 px-4 font-medium">Account</th>
+                          <th className="py-2.5 px-4 font-medium text-right">Time</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {platformData.visitorAnalytics.recentVisits.map((v) => (
+                          <tr key={v.id} className="hover:bg-slate-50">
+                            <td className="py-2.5 px-4 font-mono-num text-slate-900">{v.path}</td>
+                            <td className="py-2.5 px-4 font-mono-num text-slate-500 truncate max-w-[140px]">
+                              {v.visitorId}
+                            </td>
+                            <td className="py-2.5 px-4 text-slate-600">
+                              {v.userEmail || 'Guest'}
+                            </td>
+                            <td className="py-2.5 px-4 font-mono-num text-slate-500 text-right">
+                              {new Date(v.visitedAt).toLocaleString()}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
               </div>
             </div>
           )}
 
-          {/* TAB 3: COMPANIES CONTROL */}
+          {/* TAB 3: COMPANIES FULL CRUD */}
           {superTab === 'companies' && (
             <div className="rounded-xl bg-white border border-slate-200 overflow-hidden shadow-xs">
-              <div className="p-4 border-b border-slate-200 font-display text-sm font-semibold text-slate-900">
-                All Registered Tenant Companies ({platformData.organizations.length})
+              <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-display text-sm font-semibold text-slate-900">
+                    Registered Tenant Companies ({filteredCompanies.length})
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Create, inspect, edit settings, change plans, suspend, or delete any company workspace
+                  </p>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <input
+                    type="search"
+                    value={companySearch}
+                    onChange={(e) => setCompanySearch(e.target.value)}
+                    placeholder="Filter companies..."
+                    className="px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                  />
+                  <button
+                    type="button"
+                    onClick={openCreateCompany}
+                    className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Company</span>
+                  </button>
+                </div>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
@@ -1747,25 +2501,25 @@ export function AdminAndPlatformModules({
                       <th className="py-3 px-4 font-medium">Company</th>
                       <th className="py-3 px-4 font-medium">Owner / Main Admin</th>
                       <th className="py-3 px-4 font-medium">Seats</th>
-                      <th className="py-3 px-4 font-medium">Plan Tier</th>
+                      <th className="py-3 px-4 font-medium">Plan</th>
                       <th className="py-3 px-4 font-medium">Status</th>
                       <th className="py-3 px-4 font-medium text-right">Controls</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {platformData.organizations.length === 0 ? (
+                    {filteredCompanies.length === 0 ? (
                       <tr>
                         <td colSpan={6} className="py-8 text-center text-slate-500">
-                          No tenant companies registered yet.
+                          No tenant companies matched your filter.
                         </td>
                       </tr>
                     ) : (
-                      platformData.organizations.map((org) => (
+                      filteredCompanies.map((org) => (
                         <tr key={org.id} className="hover:bg-slate-50">
                           <td className="py-3 px-4">
                             <div className="font-semibold text-slate-900">{org.name}</div>
                             <div className="text-slate-500">
-                              {org.industry} · {org.country}
+                              {org.industry} · {org.country} · Weekends: {org.weekendDays || 'Sat,Sun'}
                             </div>
                           </td>
                           <td className="py-3 px-4">
@@ -1784,9 +2538,11 @@ export function AdminAndPlatformModules({
                               }
                               className="px-2.5 py-1 rounded bg-slate-50 border border-slate-200 text-xs text-slate-900 capitalize"
                             >
-                              <option value="free">Free</option>
-                              <option value="pro">Pro</option>
-                              <option value="enterprise">Enterprise</option>
+                              {(platformData.plans ?? []).map((pl) => (
+                                <option key={pl.tier} value={pl.tier}>
+                                  {pl.name}
+                                </option>
+                              ))}
                             </select>
                           </td>
                           <td className="py-3 px-4">
@@ -1799,6 +2555,13 @@ export function AdminAndPlatformModules({
                             </span>
                           </td>
                           <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => openEditCompany(org)}
+                              className="px-2.5 py-1 rounded bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-xs font-medium inline-flex items-center gap-1"
+                            >
+                              <Edit3 className="w-3 h-3" /> Edit
+                            </button>
                             <button
                               type="button"
                               onClick={() =>
@@ -1848,17 +2611,271 @@ export function AdminAndPlatformModules({
             </div>
           )}
 
-          {/* TAB 4: WEBSITE PLANS & PRICING EDITOR */}
+          {/* TAB 4: USERS, SAVED PASSWORD VAULT & RESET CODES */}
+          {superTab === 'users' && (
+            <div className="space-y-5">
+              {/* Active 6-digit Password Reset Codes */}
+              <div className="rounded-xl bg-white border border-amber-200 overflow-hidden shadow-xs">
+                <div className="p-4 border-b border-amber-100 bg-amber-50/70 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <KeyRound className="w-4 h-4 text-amber-700" />
+                    <div>
+                      <h3 className="font-display text-sm font-semibold text-slate-900">
+                        Active Password Reset Verification Codes ({platformData.resetCodes?.length ?? 0})
+                      </h3>
+                      <p className="text-[11px] text-slate-600">
+                        Share a user&apos;s active 6-digit code only after verifying their identity (codes expire after 15 minutes)
+                      </p>
+                    </div>
+                  </div>
+                </div>
+                {!platformData.resetCodes || platformData.resetCodes.length === 0 ? (
+                  <div className="p-5 text-xs text-slate-500">
+                    No active password reset requests right now.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 border-b border-slate-200 text-slate-500">
+                        <tr>
+                          <th className="py-2.5 px-4 font-medium">Account Email</th>
+                          <th className="py-2.5 px-4 font-medium">6-Digit Code</th>
+                          <th className="py-2.5 px-4 font-medium text-right">Expires At</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {platformData.resetCodes.map((rc) => (
+                          <tr key={rc.id}>
+                            <td className="py-2.5 px-4 font-medium text-slate-900">{rc.email}</td>
+                            <td className="py-2.5 px-4">
+                              <span className="inline-flex items-center gap-2 font-mono-num font-bold tracking-widest text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded">
+                                {rc.code}
+                                <button
+                                  type="button"
+                                  onClick={() => copyText(`rc-${rc.id}`, rc.code)}
+                                  aria-label="Copy reset code"
+                                  className="text-amber-700 hover:text-amber-900"
+                                >
+                                  {copiedId === `rc-${rc.id}` ? (
+                                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                  ) : (
+                                    <Copy className="w-3.5 h-3.5" />
+                                  )}
+                                </button>
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-4 font-mono-num text-slate-500 text-right">
+                              {new Date(rc.expiresAt).toLocaleTimeString()}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {/* Users & Saved Password Vault */}
+              <div className="rounded-xl bg-white border border-slate-200 overflow-hidden shadow-xs">
+                <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="font-display text-sm font-semibold text-slate-900">
+                      All Platform Users &amp; Saved Password Vault ({filteredUsers.length})
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      Securely inspect saved login passwords to help locked-out users, or create/edit/delete any account
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <input
+                      type="search"
+                      value={userSearch}
+                      onChange={(e) => setUserSearch(e.target.value)}
+                      placeholder="Search users..."
+                      className="px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                    />
+                    <button
+                      type="button"
+                      onClick={openCreateUser}
+                      className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add User</span>
+                    </button>
+                  </div>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-slate-200 text-slate-500 bg-slate-50">
+                      <tr>
+                        <th className="py-3 px-4 font-medium">User</th>
+                        <th className="py-3 px-4 font-medium">Workspaces &amp; Roles</th>
+                        <th className="py-3 px-4 font-medium">Saved Password</th>
+                        <th className="py-3 px-4 font-medium">Joined</th>
+                        <th className="py-3 px-4 font-medium text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filteredUsers.map((u) => {
+                        const revealed = Boolean(revealedPassIds[u.id]);
+                        return (
+                          <tr key={u.id} className="hover:bg-slate-50">
+                            <td className="py-3 px-4">
+                              <div className="flex items-center gap-2.5">
+                                {u.avatarUrl ? (
+                                  <img
+                                    src={u.avatarUrl}
+                                    alt={u.fullName}
+                                    referrerPolicy="no-referrer"
+                                    className="w-7 h-7 rounded-full object-cover border border-slate-200 shrink-0"
+                                  />
+                                ) : (
+                                  <div className="w-7 h-7 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold flex items-center justify-center shrink-0">
+                                    {u.fullName.slice(0, 2).toUpperCase()}
+                                  </div>
+                                )}
+                                <div>
+                                  <div className="font-semibold text-slate-900">
+                                    {u.fullName}{' '}
+                                    {u.isSuperAdmin && (
+                                      <span className="text-[10px] font-semibold text-emerald-700 ml-1">
+                                        (Owner)
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-slate-500">{u.email}</div>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="py-3 px-4 text-slate-600">
+                              {u.workspaces && u.workspaces.length > 0 ? (
+                                <div className="flex flex-wrap gap-1">
+                                  {u.workspaces.map((ws, idx) => (
+                                    <span
+                                      key={idx}
+                                      className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] text-slate-700"
+                                    >
+                                      {ws.orgName}: {formatRoleLabel(ws.role)}
+                                    </span>
+                                  ))}
+                                </div>
+                              ) : (
+                                <span className="text-slate-400">No workspace yet</span>
+                              )}
+                            </td>
+                            <td className="py-3 px-4">
+                              {u.savedPassword ? (
+                                <div className="inline-flex items-center gap-2 font-mono-num">
+                                  <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-900">
+                                    {revealed ? u.savedPassword : '••••••••'}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setRevealedPassIds((prev) => ({
+                                        ...prev,
+                                        [u.id]: !prev[u.id],
+                                      }))
+                                    }
+                                    aria-label="Toggle password visibility"
+                                    className="text-slate-500 hover:text-emerald-700"
+                                  >
+                                    {revealed ? (
+                                      <EyeOff className="w-3.5 h-3.5" />
+                                    ) : (
+                                      <Eye className="w-3.5 h-3.5" />
+                                    )}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => copyText(`pw-${u.id}`, u.savedPassword || '')}
+                                    aria-label="Copy password"
+                                    className="text-slate-500 hover:text-emerald-700"
+                                  >
+                                    {copiedId === `pw-${u.id}` ? (
+                                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                    ) : (
+                                      <Copy className="w-3.5 h-3.5" />
+                                    )}
+                                  </button>
+                                </div>
+                              ) : (
+                                <span className="text-slate-400">Google / Not set</span>
+                              )}
+                            </td>
+                            <td className="py-3 px-4 font-mono-num text-slate-500">
+                              {new Date(u.createdAt).toLocaleDateString()}
+                            </td>
+                            <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => openEditUser(u)}
+                                className="px-2.5 py-1 rounded bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-[11px] font-medium inline-flex items-center gap-1"
+                              >
+                                <Edit3 className="w-3 h-3" /> Edit
+                              </button>
+                              {!u.isSuperAdmin &&
+                                (confirmDeleteUserId === u.id ? (
+                                  <span className="inline-flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => handlePlatformUserDelete(u.id)}
+                                      className="px-2 py-1 rounded bg-red-600 text-white text-[11px] font-semibold"
+                                    >
+                                      Confirm
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteUserId(null)}
+                                      className="px-2 py-1 rounded bg-slate-200 text-slate-700 text-[11px]"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteUserId(u.id)}
+                                    className="p-1.5 text-slate-400 hover:text-red-600"
+                                    aria-label="Delete user"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                ))}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 5: WEBSITE PLANS CRUD */}
           {superTab === 'plans' && (
             <div className="space-y-4">
-              <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900">
-                Changes saved here update the public website pricing plans and company billing upgrades immediately.
+              <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-3 text-xs text-emerald-900">
+                <span>
+                  Edits saved here publish immediately to the public pricing page and company billing portal (cache auto-invalidates).
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setCreatePlanOpen(true)}
+                  className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold flex items-center gap-1.5"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Create Plan</span>
+                </button>
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-                {(['free', 'pro', 'enterprise'] as const).map((tier) => {
+                {(platformData.plans ?? []).map((planRow) => {
+                  const tier = planRow.tier;
                   const p = planEdits[tier];
                   if (!p) return null;
+                  const isCore = ['free', 'pro', 'enterprise'].includes(tier);
                   return (
                     <div
                       key={tier}
@@ -1868,11 +2885,41 @@ export function AdminAndPlatformModules({
                         <span className="font-display text-sm font-bold text-slate-900 uppercase">
                           {tier} Tier
                         </span>
-                        {planSavedTier === tier && (
-                          <span className="text-emerald-700 font-semibold flex items-center gap-1">
-                            <Check className="w-3.5 h-3.5" /> Saved
-                          </span>
-                        )}
+                        <div className="flex items-center gap-2">
+                          {planSavedTier === tier && (
+                            <span className="text-emerald-700 font-semibold flex items-center gap-1">
+                              <Check className="w-3.5 h-3.5" /> Saved
+                            </span>
+                          )}
+                          {!isCore &&
+                            (confirmDeletePlanTier === tier ? (
+                              <span className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeletePlatformPlan(tier)}
+                                  className="px-2 py-0.5 rounded bg-red-600 text-white text-[10px] font-semibold"
+                                >
+                                  Delete
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeletePlanTier(null)}
+                                  className="px-2 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px]"
+                                >
+                                  No
+                                </button>
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeletePlanTier(tier)}
+                                className="text-slate-400 hover:text-red-600"
+                                aria-label="Delete custom plan"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            ))}
+                        </div>
                       </div>
 
                       <div>
@@ -2012,82 +3059,104 @@ export function AdminAndPlatformModules({
             </div>
           )}
 
-          {/* TAB 5: PLATFORM USERS */}
-          {superTab === 'users' && (
+          {/* TAB 6: PURCHASES CRUD */}
+          {superTab === 'purchases' && (
             <div className="rounded-xl bg-white border border-slate-200 overflow-hidden shadow-xs">
-              <div className="p-4 border-b border-slate-200 font-display text-sm font-semibold text-slate-900">
-                Registered Platform Users ({platformData.users?.length ?? 0})
+              <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-display text-sm font-semibold text-slate-900">
+                    Plan Purchase &amp; Payment History ({platformData.purchases.length})
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Update payment status, remove records, or export full CSV ledger
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => downloadCsv('platform-purchases.csv', platformData.purchases)}
+                  className="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-medium text-slate-700 flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Export Ledger CSV</span>
+                </button>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-slate-200 text-slate-500 bg-slate-50">
                     <tr>
-                      <th className="py-3 px-4 font-medium">Full Name</th>
-                      <th className="py-3 px-4 font-medium">Email</th>
-                      <th className="py-3 px-4 font-medium">Platform Role</th>
-                      <th className="py-3 px-4 font-medium">Joined</th>
-                      <th className="py-3 px-4 font-medium text-right">Actions</th>
+                      <th className="py-3 px-4 font-medium">Buyer &amp; Company</th>
+                      <th className="py-3 px-4 font-medium">Plan &amp; Cycle</th>
+                      <th className="py-3 px-4 font-medium">Invoice #</th>
+                      <th className="py-3 px-4 font-medium">Amount</th>
+                      <th className="py-3 px-4 font-medium">Status</th>
+                      <th className="py-3 px-4 font-medium text-right">Date &amp; Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {(platformData.users ?? []).map((u) => (
-                      <tr key={u.id} className="hover:bg-slate-50">
-                        <td className="py-3 px-4 font-semibold text-slate-900">{u.fullName}</td>
-                        <td className="py-3 px-4 text-slate-600">{u.email}</td>
-                        <td className="py-3 px-4">
-                          <span
-                            className={
-                              u.isSuperAdmin
-                                ? 'text-emerald-700 font-semibold'
-                                : 'text-slate-500'
-                            }
-                          >
-                            {u.isSuperAdmin ? 'Platform Super Admin' : 'Workspace User'}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 font-mono-num text-slate-500">
-                          {new Date(u.createdAt).toLocaleDateString()}
-                        </td>
-                        <td className="py-3 px-4 text-right">
-                          {!u.isSuperAdmin && (
-                            confirmDeleteUserId === u.id ? (
-                              <span className="inline-flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => handlePlatformUserDelete(u.id)}
-                                  className="px-2 py-1 rounded bg-red-600 text-white text-[11px] font-semibold"
-                                >
-                                  Confirm
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteUserId(null)}
-                                  className="px-2 py-1 rounded bg-slate-200 text-slate-700 text-[11px]"
-                                >
-                                  Cancel
-                                </button>
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteUserId(u.id)}
-                                className="p-1.5 text-slate-400 hover:text-red-600"
-                                aria-label="Delete user"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )
-                          )}
+                    {platformData.purchases.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="py-10 text-center text-slate-500">
+                          No plan purchases yet.
                         </td>
                       </tr>
-                    ))}
+                    ) : (
+                      platformData.purchases.map((p) => (
+                        <tr key={p.id} className="hover:bg-slate-50">
+                          <td className="py-3 px-4">
+                            <div className="font-semibold text-slate-900">{p.buyerName}</div>
+                            <div className="text-slate-500">
+                              {p.companyName} · {p.buyerEmail}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 capitalize text-emerald-700 font-medium">
+                            {p.planTier} · {p.billingCycle}
+                          </td>
+                          <td className="py-3 px-4 font-mono-num text-slate-600">
+                            {p.invoiceNumber}
+                          </td>
+                          <td className="py-3 px-4 font-mono-num font-bold text-emerald-700">
+                            {formatCurrency(Math.round(p.amountCents / 100), p.currency)}
+                          </td>
+                          <td className="py-3 px-4">
+                            <select
+                              aria-label={`Purchase ${p.id} status`}
+                              value={p.status}
+                              onChange={(e) =>
+                                handleUpdatePurchaseStatus(
+                                  p.id,
+                                  e.target.value as 'paid' | 'pending' | 'refunded',
+                                )
+                              }
+                              className="px-2 py-1 rounded bg-slate-50 border border-slate-200 text-xs capitalize text-slate-900"
+                            >
+                              <option value="paid">Paid</option>
+                              <option value="pending">Pending</option>
+                              <option value="refunded">Refunded</option>
+                            </select>
+                          </td>
+                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                            <span className="font-mono-num text-slate-500 mr-2">
+                              {new Date(p.paidAt).toLocaleDateString()}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleDeletePurchase(p.id)}
+                              className="p-1 text-slate-400 hover:text-red-600"
+                              aria-label="Delete purchase"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>
             </div>
           )}
 
-          {/* TAB 6: TICKETS & AUDIT LOGS */}
+          {/* TAB 7: TICKETS & AUDIT LOGS */}
           {superTab === 'support' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
               <div className="lg:col-span-6 p-5 rounded-xl bg-white border border-slate-200 space-y-3 shadow-xs">
@@ -2119,21 +3188,31 @@ export function AdminAndPlatformModules({
                             Priority: {t.priority} · {t.message}
                           </div>
                         </div>
-                        <select
-                          aria-label={`Ticket ${t.id} status`}
-                          value={t.status}
-                          onChange={(e) =>
-                            handlePlatformTicketStatus(
-                              t.id,
-                              e.target.value as 'Open' | 'In Progress' | 'Resolved',
-                            )
-                          }
-                          className="px-2.5 py-1 rounded bg-slate-50 border border-slate-200 text-xs text-slate-900"
-                        >
-                          <option value="Open">Open</option>
-                          <option value="In Progress">In Progress</option>
-                          <option value="Resolved">Resolved</option>
-                        </select>
+                        <div className="flex items-center gap-2">
+                          <select
+                            aria-label={`Ticket ${t.id} status`}
+                            value={t.status}
+                            onChange={(e) =>
+                              handlePlatformTicketStatus(
+                                t.id,
+                                e.target.value as 'Open' | 'In Progress' | 'Resolved',
+                              )
+                            }
+                            className="px-2.5 py-1 rounded bg-slate-50 border border-slate-200 text-xs text-slate-900"
+                          >
+                            <option value="Open">Open</option>
+                            <option value="In Progress">In Progress</option>
+                            <option value="Resolved">Resolved</option>
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteTicket(t.id)}
+                            className="p-1 text-slate-400 hover:text-red-600"
+                            aria-label="Delete ticket"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -2158,9 +3237,19 @@ export function AdminAndPlatformModules({
                           {log.actorEmail || 'System'} · {log.action}
                         </div>
                       </div>
-                      <span className="font-mono-num text-[11px] text-slate-400 shrink-0">
-                        {new Date(log.createdAt).toLocaleDateString()}
-                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-mono-num text-[11px] text-slate-400">
+                          {new Date(log.createdAt).toLocaleDateString()}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteAuditLog(log.id)}
+                          className="p-1 text-slate-400 hover:text-red-600"
+                          aria-label="Delete audit log"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -2168,6 +3257,376 @@ export function AdminAndPlatformModules({
             </div>
           )}
         </>
+      )}
+
+      {/* CREATE / EDIT COMPANY MODAL */}
+      {companyModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50">
+          <form
+            onSubmit={handleSaveCompany}
+            className="w-full max-w-lg rounded-xl bg-white border border-slate-200 p-6 space-y-4 text-xs shadow-2xl max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="font-display text-base font-bold text-slate-900">
+                {editingCompany ? `Edit ${editingCompany.name}` : 'Create Tenant Company'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCompanyModalOpen(false)}
+                className="text-slate-400 hover:text-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div className="sm:col-span-2">
+                <label className="block text-slate-700 font-medium mb-1">Company Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={coName}
+                  onChange={(e) => setCoName(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-700 font-medium mb-1">Industry</label>
+                <input
+                  type="text"
+                  value={coIndustry}
+                  onChange={(e) => setCoIndustry(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-700 font-medium mb-1">Country</label>
+                <input
+                  type="text"
+                  value={coCountry}
+                  onChange={(e) => setCoCountry(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-700 font-medium mb-1">Website</label>
+                <input
+                  type="text"
+                  value={coWebsite}
+                  onChange={(e) => setCoWebsite(e.target.value)}
+                  placeholder="https://..."
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                />
+              </div>
+              {!editingCompany && (
+                <div>
+                  <label className="block text-slate-700 font-medium mb-1">Owner Email (optional)</label>
+                  <input
+                    type="email"
+                    value={coOwnerEmail}
+                    onChange={(e) => setCoOwnerEmail(e.target.value)}
+                    placeholder="Defaults to owner"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                  />
+                </div>
+              )}
+              <div>
+                <label className="block text-slate-700 font-medium mb-1">Plan Tier</label>
+                <select
+                  value={coPlanTier}
+                  onChange={(e) => setCoPlanTier(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                >
+                  {(platformData?.plans ?? []).map((pl) => (
+                    <option key={pl.tier} value={pl.tier}>
+                      {pl.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-slate-700 font-medium mb-1">Billing Cycle</label>
+                <select
+                  value={coBillingCycle}
+                  onChange={(e) => setCoBillingCycle(e.target.value as 'monthly' | 'annual')}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                >
+                  <option value="monthly">Monthly</option>
+                  <option value="annual">Annual</option>
+                </select>
+              </div>
+              {editingCompany && (
+                <>
+                  <div>
+                    <label className="block text-slate-700 font-medium mb-1">Status</label>
+                    <select
+                      value={coStatus}
+                      onChange={(e) => setCoStatus(e.target.value as 'active' | 'suspended')}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                    >
+                      <option value="active">Active</option>
+                      <option value="suspended">Suspended</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-slate-700 font-medium mb-1">Weekend Days</label>
+                    <input
+                      type="text"
+                      value={coWeekends}
+                      onChange={(e) => setCoWeekends(e.target.value)}
+                      placeholder="Fri,Sat"
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-700 font-medium mb-1">Start Time</label>
+                    <input
+                      type="time"
+                      value={coStartTime}
+                      onChange={(e) => setCoStartTime(e.target.value)}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900 font-mono-num"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-700 font-medium mb-1">End Time</label>
+                    <input
+                      type="time"
+                      value={coEndTime}
+                      onChange={(e) => setCoEndTime(e.target.value)}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900 font-mono-num"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-700 font-medium mb-1">Grace Period (min)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={coGraceMin}
+                      onChange={(e) => setCoGraceMin(e.target.value)}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900 font-mono-num"
+                    />
+                  </div>
+                </>
+              )}
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setCompanyModalOpen(false)}
+                className="px-4 py-2 rounded-lg bg-slate-100 text-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+              >
+                {editingCompany ? 'Save Changes' : 'Create Company'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* CREATE / EDIT USER MODAL */}
+      {userModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50">
+          <form
+            onSubmit={handleSaveUser}
+            className="w-full max-w-md rounded-xl bg-white border border-slate-200 p-6 space-y-4 text-xs shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="font-display text-base font-bold text-slate-900">
+                {editingUser ? `Edit ${editingUser.fullName}` : 'Create Platform User'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setUserModalOpen(false)}
+                className="text-slate-400 hover:text-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-3">
+              <div>
+                <label className="block text-slate-700 font-medium mb-1">Full Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={uName}
+                  onChange={(e) => setUName(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-700 font-medium mb-1">Email *</label>
+                <input
+                  type="email"
+                  required
+                  value={uEmail}
+                  onChange={(e) => setUEmail(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-700 font-medium mb-1">Phone</label>
+                <input
+                  type="text"
+                  value={uPhone}
+                  onChange={(e) => setUPhone(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-700 font-medium mb-1">
+                  {editingUser ? 'New Password (optional — leave blank to keep current)' : 'Password * (min 6 chars)'}
+                </label>
+                <input
+                  type="text"
+                  required={!editingUser}
+                  minLength={editingUser ? 0 : 6}
+                  value={uPassword}
+                  onChange={(e) => setUPassword(e.target.value)}
+                  placeholder={editingUser ? 'Leave blank to keep existing' : 'Enter login password'}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setUserModalOpen(false)}
+                className="px-4 py-2 rounded-lg bg-slate-100 text-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+              >
+                {editingUser ? 'Update Account' : 'Create Account'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* CREATE PLAN MODAL */}
+      {createPlanOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50">
+          <form
+            onSubmit={handleCreatePlatformPlan}
+            className="w-full max-w-md rounded-xl bg-white border border-slate-200 p-6 space-y-3.5 text-xs shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="font-display text-base font-bold text-slate-900">
+                Create Custom Pricing Plan
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCreatePlanOpen(false)}
+                className="text-slate-400 hover:text-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-700 font-medium mb-1">Tier Slug *</label>
+                <input
+                  type="text"
+                  required
+                  value={npTier}
+                  onChange={(e) => setNpTier(e.target.value)}
+                  placeholder="business"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-700 font-medium mb-1">Display Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={npName}
+                  onChange={(e) => setNpName(e.target.value)}
+                  placeholder="Business Plus"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                />
+              </div>
+              <div className="col-span-2">
+                <label className="block text-slate-700 font-medium mb-1">Audience</label>
+                <input
+                  type="text"
+                  value={npAudience}
+                  onChange={(e) => setNpAudience(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-700 font-medium mb-1">Monthly ($)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={npMonthly}
+                  onChange={(e) => setNpMonthly(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900 font-mono-num"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-700 font-medium mb-1">Annual ($/mo)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={npAnnual}
+                  onChange={(e) => setNpAnnual(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900 font-mono-num"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-700 font-medium mb-1">Max Seats</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={npMaxSeats}
+                  onChange={(e) => setNpMaxSeats(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900 font-mono-num"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-700 font-medium mb-1">Storage</label>
+                <input
+                  type="text"
+                  value={npStorage}
+                  onChange={(e) => setNpStorage(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                />
+              </div>
+              <div className="col-span-2">
+                <label className="block text-slate-700 font-medium mb-1">Features Summary</label>
+                <textarea
+                  rows={2}
+                  value={npFeatures}
+                  onChange={(e) => setNpFeatures(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setCreatePlanOpen(false)}
+                className="px-4 py-2 rounded-lg bg-slate-100 text-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+              >
+                Publish Plan
+              </button>
+            </div>
+          </form>
+        </div>
       )}
     </div>
   );

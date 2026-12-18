@@ -41,6 +41,7 @@ export const organizations = pgTable('organizations', {
   graceMinutes: integer('grace_minutes').notNull().default(15),
   breakMinutes: integer('break_minutes').notNull().default(60),
   workingDays: text('working_days').notNull().default('Mon,Tue,Wed,Thu,Fri'),
+  weekendDays: text('weekend_days').notNull().default('Sat,Sun'),
   ownerUid: text('owner_uid').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
@@ -404,4 +405,53 @@ export const platformPlans = pgTable('platform_plans', {
   storageLabel: text('storage_label').notNull().default('250 GB'),
   featuresSummary: text('features_summary').notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const lateRequests = pgTable('late_requests', {
+  id: serial('id').primaryKey(),
+  organizationId: integer('organization_id')
+    .references(() => organizations.id, { onDelete: 'cascade' })
+    .notNull(),
+  attendanceId: integer('attendance_id')
+    .references(() => attendance.id, { onDelete: 'cascade' })
+    .notNull(),
+  memberId: integer('member_id')
+    .references(() => organizationMembers.id, { onDelete: 'cascade' })
+    .notNull(),
+  date: text('date').notNull(),
+  reason: text('reason').notNull(),
+  status: text('status').notNull().default('pending'),
+  reviewerMemberId: integer('reviewer_member_id'),
+  reviewNotes: text('review_notes'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const passwordResetTokens = pgTable('password_reset_tokens', {
+  id: serial('id').primaryKey(),
+  profileId: integer('profile_id')
+    .references(() => profiles.id, { onDelete: 'cascade' })
+    .notNull(),
+  email: text('email').notNull(),
+  code: text('code').notNull(),
+  expiresAt: timestamp('expires_at').notNull(),
+  used: boolean('used').notNull().default(false),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const siteVisitStats = pgTable('site_visit_stats', {
+  id: serial('id').primaryKey(),
+  date: text('date').notNull(),
+  path: text('path').notNull(),
+  visits: integer('visits').notNull().default(0),
+  uniqueVisitors: integer('unique_visitors').notNull().default(0),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const siteVisits = pgTable('site_visits', {
+  id: serial('id').primaryKey(),
+  date: text('date').notNull(),
+  path: text('path').notNull(),
+  visitorId: text('visitor_id').notNull(),
+  userEmail: text('user_email'),
+  visitedAt: timestamp('visited_at').defaultNow().notNull(),
 });

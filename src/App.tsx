@@ -10,9 +10,11 @@ import { ArrowLeft, LogOut, ShieldAlert, X } from 'lucide-react';
 import {
   auth,
   authFetch,
-  getServerSessionToken,
+  hasActiveServerSession,
   logOut,
+  restoreServerSession,
   subscribeServerSession,
+  trackPageVisit,
 } from './lib/firebase.ts';
 import { ThreeBackdrop } from './components/three/ThreeBackdrop.tsx';
 import { AuthPortal } from './components/auth/AuthPortal.tsx';
@@ -27,6 +29,7 @@ import { HrModules } from './components/modules/HrModules.tsx';
 import { ProductivityModules } from './components/modules/ProductivityModules.tsx';
 import { AdminAndPlatformModules } from './components/modules/AdminAndPlatformModules.tsx';
 import type {
+  LateRequestDTO,
   MemberDTO,
   OrganizationDTO,
   OrgRole,
@@ -52,7 +55,9 @@ function checkIsSuperAdminPath(): boolean {
 
 export default function App() {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
-  const [serverToken, setServerToken] = useState<string | null>(() => getServerSessionToken());
+  const [hasServerSession, setHasServerSession] = useState<boolean>(() =>
+    hasActiveServerSession(),
+  );
   const [authReady, setAuthReady] = useState(false);
   const [isSuperAdminRoute, setIsSuperAdminRoute] = useState<boolean>(() =>
     checkIsSuperAdminPath(),
@@ -100,10 +105,12 @@ export default function App() {
       overtimeMinutes: number;
       notes: string | null;
       employeeName: string;
+      employeeCode?: string | null;
       employeeAvatar: string | null;
       jobTitle: string;
     }>
   >([]);
+  const [lateRequests, setLateRequests] = useState<LateRequestDTO[]>([]);
   const [leaveRecords, setLeaveRecords] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [projects, setProjects] = useState([]);
@@ -126,7 +133,7 @@ export default function App() {
   const [payments, setPayments] = useState([]);
   const [tickets, setTickets] = useState([]);
 
-  const hasSession = Boolean(firebaseUser || serverToken);
+  const hasSession = Boolean(firebaseUser || hasServerSession);
 
   const showError = useCallback((msg: string) => {
     setErrorBanner(msg);
@@ -183,6 +190,7 @@ export default function App() {
           '/api/org/employees',
           '/api/org/departments',
           '/api/org/attendance',
+          '/api/org/attendance/late-requests',
           '/api/org/leaves',
           '/api/org/tasks',
           '/api/org/projects',
@@ -210,18 +218,19 @@ export default function App() {
         setEmployees(payloads[5].employees ?? []);
         setDepartments(payloads[6].departments ?? []);
         setAttendanceRecords(payloads[7].records ?? []);
-        setLeaveRecords(payloads[8].leaves ?? []);
-        setTasks(payloads[9].tasks ?? []);
-        setProjects(payloads[10].projects ?? []);
-        setEvents(payloads[11].events ?? []);
-        setEmails(payloads[12].emails ?? []);
-        setDocuments(payloads[13].documents ?? []);
-        setNotifications(payloads[14].notifications ?? []);
-        setAutomations(payloads[15].rules ?? []);
-        setPermissions(payloads[16].permissions ?? []);
-        setInvitations(payloads[17].invitations ?? []);
-        setPayments(payloads[18].payments ?? []);
-        setTickets(payloads[19].tickets ?? []);
+        setLateRequests(payloads[8].lateRequests ?? []);
+        setLeaveRecords(payloads[9].leaves ?? []);
+        setTasks(payloads[10].tasks ?? []);
+        setProjects(payloads[11].projects ?? []);
+        setEvents(payloads[12].events ?? []);
+        setEmails(payloads[13].emails ?? []);
+        setDocuments(payloads[14].documents ?? []);
+        setNotifications(payloads[15].notifications ?? []);
+        setAutomations(payloads[16].rules ?? []);
+        setPermissions(payloads[17].permissions ?? []);
+        setInvitations(payloads[18].invitations ?? []);
+        setPayments(payloads[19].payments ?? []);
+        setTickets(payloads[20].tickets ?? []);
       } catch (err: unknown) {
         showError(err instanceof Error ? err.message : 'Failed to sync workspace data.');
       } finally {
@@ -232,14 +241,37 @@ export default function App() {
   );
 
   useEffect(() => {
+    let firebaseChecked = false;
+    let cookieChecked = false;
+    let cancelled = false;
+
+    const finishIfReady = () => {
+      if (!cancelled && firebaseChecked && cookieChecked) {
+        setAuthReady(true);
+      }
+    };
+
     const unsubFirebase = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
-      setAuthReady(true);
+      firebaseChecked = true;
+      finishIfReady();
     });
+
     const unsubServer = subscribeServerSession(() => {
-      setServerToken(getServerSessionToken());
+      setHasServerSession(hasActiveServerSession());
     });
+
+    void restoreServerSession().then((restored) => {
+      if (cancelled) return;
+      if (restored) {
+        setHasServerSession(true);
+      }
+      cookieChecked = true;
+      finishIfReady();
+    });
+
     return () => {
+      cancelled = true;
       unsubFirebase();
       unsubServer();
     };
@@ -247,7 +279,7 @@ export default function App() {
 
   useEffect(() => {
     if (!authReady) return;
-    if (firebaseUser || serverToken) {
+    if (firebaseUser || hasServerSession) {
       loadSessionContext();
     } else {
       setProfile(null);
@@ -256,7 +288,7 @@ export default function App() {
       setActiveOrgId(null);
       setCreatingWorkspace(false);
     }
-  }, [authReady, firebaseUser, serverToken, loadSessionContext]);
+  }, [authReady, firebaseUser, hasServerSession, loadSessionContext]);
 
   useEffect(() => {
     if (hasSession && activeOrgId && !creatingWorkspace && !isSuperAdminRoute) {
@@ -271,6 +303,15 @@ export default function App() {
     employees.find((e) => e.profileId === profile?.id) ?? null;
   const effectiveRole: OrgRole =
     currentMember?.role ?? activeMembership?.role ?? 'employee';
+
+  useEffect(() => {
+    if (!authReady) return;
+    if (isSuperAdminRoute) {
+      trackPageVisit('/super-admin', profile?.email ?? null);
+    } else if (hasSession && activeOrganization) {
+      trackPageVisit(`/app/${activeSection}`, profile?.email ?? null);
+    }
+  }, [authReady, isSuperAdminRoute, hasSession, activeOrganization, activeSection, profile?.email]);
 
   useEffect(() => {
     if (!canAccessSection(effectiveRole, activeSection)) {
@@ -555,7 +596,10 @@ export default function App() {
             setActiveSection('dashboard');
           }}
           onOpenNewWorkspace={() => setCreatingWorkspace(true)}
-          onSignOut={() => logOut()}
+          onSignOut={() => {
+            window.history.replaceState({}, '', '/');
+            void logOut();
+          }}
           unreadNotifications={notifications.filter((n) => !n.isRead).length}
           isCheckedIn={isCheckedIn}
           onQuickCheckToggle={handleQuickCheckToggle}
@@ -611,11 +655,13 @@ export default function App() {
                 <HrModules
                   section={activeSection}
                   organizationId={activeOrganization.id}
+                  organization={activeOrganization}
                   currentMember={currentMember}
                   globalSearch={globalSearch}
                   employees={employees}
                   departments={departments}
                   attendanceRecords={attendanceRecords}
+                  lateRequests={lateRequests}
                   leaveRecords={leaveRecords}
                   onRefresh={handleRefreshAll}
                   onError={showError}

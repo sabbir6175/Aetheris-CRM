@@ -528,6 +528,7 @@ router.patch(
         graceMinutes,
         breakMinutes,
         workingDays,
+        weekendDays,
       } = req.body ?? {};
 
       const updated = await db
@@ -547,6 +548,7 @@ router.patch(
           ...(typeof graceMinutes === 'number' ? { graceMinutes } : {}),
           ...(typeof breakMinutes === 'number' ? { breakMinutes } : {}),
           ...(typeof workingDays === 'string' ? { workingDays } : {}),
+          ...(typeof weekendDays === 'string' ? { weekendDays } : {}),
         })
         .where(eq(organizations.id, orgId))
         .returning();

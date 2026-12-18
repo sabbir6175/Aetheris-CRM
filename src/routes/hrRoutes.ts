@@ -7,9 +7,11 @@ import {
   auditLogs,
   departments,
   invitations,
+  lateRequests,
   leaveRequests,
   notifications,
   organizationMembers,
+  organizations,
   profiles,
 } from '../db/schema.ts';
 import { requireAuth } from '../middleware/auth.ts';
@@ -23,9 +25,19 @@ import {
   encryptVaultSecret,
   hashPassword,
 } from '../lib/security.ts';
+import {
+  ALL_ASSIGNABLE_ROLES,
+  ATTENDANCE_REVIEW_ROLES,
+  canManageRole,
+  formatRoleLabel,
+  getRoleRank,
+  WEEKDAY_NAMES,
+} from '../shared/types.ts';
 
 const router = Router();
 router.use(requireAuth, requireOrgMember);
+
+const PEOPLE_MANAGE_ROLES = ['owner', 'admin', 'hr', 'line_manager', 'dotted_supervisor'];
 
 // EMPLOYEES DIRECTORY
 router.get('/employees', async (req: TenantContextRequest, res) => {
@@ -112,16 +124,16 @@ router.post(
         return;
       }
 
-      const allowedByHr = ['hr', 'supervisor', 'team_leader', 'manager', 'sales_rep', 'employee'];
-      const allowedByOwnerAdmin = ['admin', ...allowedByHr];
       const requestedRole = typeof role === 'string' ? role : 'employee';
 
-      if (callerRole === 'hr' && !allowedByHr.includes(requestedRole)) {
-        res.status(403).json({ error: 'HR cannot create Owner or Main Admin accounts.' });
+      if (!ALL_ASSIGNABLE_ROLES.includes(requestedRole as typeof ALL_ASSIGNABLE_ROLES[number])) {
+        res.status(400).json({ error: 'Invalid employee role selected.' });
         return;
       }
-      if (!allowedByOwnerAdmin.includes(requestedRole)) {
-        res.status(400).json({ error: 'Invalid employee role selected.' });
+      if (!canManageRole(callerRole, requestedRole)) {
+        res.status(403).json({
+          error: `Your role (${formatRoleLabel(callerRole)}) cannot create a ${formatRoleLabel(requestedRole)} account.`,
+        });
         return;
       }
 
@@ -344,57 +356,111 @@ router.patch(
 
 router.patch(
   '/employees/:id',
-  requireRole(['owner', 'admin', 'hr', 'supervisor', 'manager']),
+  requireRole([...PEOPLE_MANAGE_ROLES, 'supervisor', 'manager']),
   async (req: TenantContextRequest, res) => {
     try {
       const id = Number(req.params.id);
       const orgId = req.organization!.id;
       const callerRole = req.member!.role;
-      const { role, departmentId, jobTitle, employmentStatus, managerMemberId } = req.body ?? {};
+      const {
+        role,
+        departmentId,
+        jobTitle,
+        employmentStatus,
+        managerMemberId,
+        fullName,
+        phone,
+        email,
+        employeeCode,
+        joiningDate,
+        annualLeaveBalance,
+        sickLeaveBalance,
+        casualLeaveBalance,
+      } = req.body ?? {};
 
       const targetRows = await db
-        .select()
+        .select({ member: organizationMembers, profile: profiles })
         .from(organizationMembers)
+        .innerJoin(profiles, eq(organizationMembers.profileId, profiles.id))
         .where(and(eq(organizationMembers.id, id), eq(organizationMembers.organizationId, orgId)))
         .limit(1);
 
-      const target = targetRows[0];
-      if (!target) {
+      const targetRow = targetRows[0];
+      if (!targetRow) {
         res.status(404).json({ error: 'Employee not found.' });
         return;
       }
+      const target = targetRow.member;
 
       if (target.role === 'owner' && role && role !== 'owner') {
         res.status(400).json({ error: 'Cannot downgrade the primary workspace owner.' });
         return;
       }
 
-      if (callerRole !== 'owner' && callerRole !== 'admin' && (target.role === 'owner' || target.role === 'admin')) {
-        res.status(403).json({ error: 'Cannot modify Main Admin or Owner accounts.' });
+      const isSelf = target.id === req.member!.id;
+      if (!isSelf && callerRole !== 'owner' && !canManageRole(callerRole, target.role)) {
+        res.status(403).json({
+          error: `Your role (${formatRoleLabel(callerRole)}) cannot edit a ${formatRoleLabel(target.role)} account.`,
+        });
         return;
       }
 
-      const validRoles = ['owner', 'admin', 'hr', 'supervisor', 'team_leader', 'manager', 'sales_rep', 'employee'];
       const canAssignRole =
         typeof role === 'string' &&
-        validRoles.includes(role) &&
-        (callerRole === 'owner' || (callerRole === 'admin' && role !== 'owner') || (callerRole === 'hr' && !['owner', 'admin'].includes(role)));
+        role !== target.role &&
+        (ALL_ASSIGNABLE_ROLES as readonly string[]).includes(role) &&
+        canManageRole(callerRole, role);
 
       const updated = await db
         .update(organizationMembers)
         .set({
           ...(canAssignRole ? { role } : {}),
           ...(departmentId === null || typeof departmentId === 'number' ? { departmentId } : {}),
-          ...(typeof jobTitle === 'string' && jobTitle.trim() ? { jobTitle: jobTitle.trim() } : {}),
+          ...(typeof jobTitle === 'string' && jobTitle.trim()
+            ? { jobTitle: jobTitle.trim().slice(0, 80) }
+            : {}),
+          ...(typeof employeeCode === 'string'
+            ? { employeeCode: employeeCode.trim().slice(0, 24) || null }
+            : {}),
+          ...(typeof joiningDate === 'string' && joiningDate.trim()
+            ? { joiningDate: joiningDate.trim().slice(0, 20) }
+            : {}),
           ...(typeof employmentStatus === 'string' && ['active', 'inactive'].includes(employmentStatus)
             ? { employmentStatus }
             : {}),
           ...(managerMemberId === null || typeof managerMemberId === 'number'
             ? { managerMemberId }
             : {}),
+          ...(typeof annualLeaveBalance === 'number' && annualLeaveBalance >= 0
+            ? { annualLeaveBalance }
+            : {}),
+          ...(typeof sickLeaveBalance === 'number' && sickLeaveBalance >= 0
+            ? { sickLeaveBalance }
+            : {}),
+          ...(typeof casualLeaveBalance === 'number' && casualLeaveBalance >= 0
+            ? { casualLeaveBalance }
+            : {}),
         })
         .where(and(eq(organizationMembers.id, id), eq(organizationMembers.organizationId, orgId)))
         .returning();
+
+      // Update profile details when provided (Main Admin / authorized higher role)
+      const profileUpdates: Partial<typeof profiles.$inferInsert> = {};
+      if (typeof fullName === 'string' && fullName.trim()) {
+        profileUpdates.fullName = fullName.trim().slice(0, 120);
+      }
+      if (typeof phone === 'string') {
+        profileUpdates.phone = phone.trim().slice(0, 40) || null;
+      }
+      if (typeof email === 'string' && email.includes('@') && !targetRow.profile.isSuperAdmin) {
+        profileUpdates.email = email.trim().toLowerCase();
+      }
+      if (Object.keys(profileUpdates).length > 0 && (callerRole === 'owner' || getRoleRank(callerRole) >= 80 || isSelf)) {
+        await db
+          .update(profiles)
+          .set(profileUpdates)
+          .where(eq(profiles.id, targetRow.profile.id));
+      }
 
       await db.insert(auditLogs).values({
         organizationId: orgId,
@@ -403,7 +469,7 @@ router.patch(
         action: 'employee.updated',
         entityType: 'organization_member',
         entityId: String(id),
-        details: `Updated member #${id} role/status.`,
+        details: `Updated member #${id} (${targetRow.profile.fullName}) details/role/status.`,
       });
 
       res.json({ member: updated[0] });
@@ -416,7 +482,7 @@ router.patch(
 
 router.delete(
   '/employees/:id',
-  requireRole(['owner', 'admin', 'hr']),
+  requireRole(PEOPLE_MANAGE_ROLES),
   async (req: TenantContextRequest, res) => {
     try {
       const id = Number(req.params.id);
@@ -438,8 +504,10 @@ router.delete(
         res.status(400).json({ error: 'Cannot remove the workspace owner or yourself.' });
         return;
       }
-      if (callerRole === 'hr' && target.role === 'admin') {
-        res.status(403).json({ error: 'HR cannot remove a Main Admin account.' });
+      if (!canManageRole(callerRole, target.role)) {
+        res.status(403).json({
+          error: `Your role (${formatRoleLabel(callerRole)}) cannot remove a ${formatRoleLabel(target.role)} account.`,
+        });
         return;
       }
 
@@ -492,17 +560,11 @@ router.post(
         return;
       }
 
-      const validRole = [
-        'admin',
-        'hr',
-        'supervisor',
-        'team_leader',
-        'manager',
-        'sales_rep',
-        'employee',
-      ].includes(role)
-        ? role
-        : 'employee';
+      const validRole =
+        (ALL_ASSIGNABLE_ROLES as readonly string[]).includes(role) &&
+        canManageRole(req.member!.role, role)
+          ? role
+          : 'employee';
       const token = crypto.randomBytes(16).toString('hex');
       const expiresAt = new Date(Date.now() + 7 * 86400000);
 
@@ -639,7 +701,9 @@ router.get('/attendance', async (req: TenantContextRequest, res) => {
     res.json({
       records: rows.map((r) => ({
         ...r.record,
+        location: r.record.location || 'Headquarters',
         employeeName: r.profile.fullName,
+        employeeCode: r.member.employeeCode || `EMP-${100 + r.member.id}`,
         employeeAvatar: r.profile.avatarUrl,
         jobTitle: r.member.jobTitle,
       })),
@@ -649,6 +713,255 @@ router.get('/attendance', async (req: TenantContextRequest, res) => {
     res.status(500).json({ error: 'Failed to fetch attendance logs.' });
   }
 });
+
+// WEEKEND DAYS MAINTENANCE (Team Leader, Supervisor, Dotted Supervisor, Line Manager, HR, Main Admin)
+router.patch(
+  '/attendance/weekends',
+  requireRole(ATTENDANCE_REVIEW_ROLES),
+  async (req: TenantContextRequest, res) => {
+    try {
+      const orgId = req.organization!.id;
+      const { weekendDays } = req.body ?? {};
+      const validSet = new Set<string>(WEEKDAY_NAMES);
+      const selected: string[] = Array.isArray(weekendDays)
+        ? weekendDays.filter((d): d is string => typeof d === 'string' && validSet.has(d))
+        : typeof weekendDays === 'string'
+          ? weekendDays
+              .split(',')
+              .map((s) => s.trim())
+              .filter((d) => validSet.has(d))
+          : [];
+
+      const uniqueWeekends = Array.from(new Set(selected));
+      const workingDays = WEEKDAY_NAMES.filter((d) => !uniqueWeekends.includes(d));
+
+      const updated = await db
+        .update(organizations)
+        .set({
+          weekendDays: uniqueWeekends.join(','),
+          workingDays: workingDays.join(','),
+        })
+        .where(eq(organizations.id, orgId))
+        .returning();
+
+      await db.insert(auditLogs).values({
+        organizationId: orgId,
+        actorProfileId: req.profile!.id,
+        actorEmail: req.profile!.email,
+        action: 'attendance.weekends_updated',
+        entityType: 'organization',
+        entityId: String(orgId),
+        details: `Updated weekend days to: ${uniqueWeekends.join(', ') || 'None'}.`,
+      });
+
+      res.json({ organization: updated[0], weekendDays: uniqueWeekends });
+    } catch (error) {
+      console.error('Weekend update error:', error);
+      res.status(500).json({ error: 'Failed to update weekend days.' });
+    }
+  },
+);
+
+// LATE ATTENDANCE REQUESTS (Employee submits → Team Leader / Supervisor / Dotted Supervisor / Line Manager / HR / Admin approves → turns Late into Present)
+router.get('/attendance/late-requests', async (req: TenantContextRequest, res) => {
+  try {
+    const orgId = req.organization!.id;
+    const isReviewer = (ATTENDANCE_REVIEW_ROLES as readonly string[]).includes(req.member!.role);
+
+    const rows = await db
+      .select({
+        req: lateRequests,
+        member: organizationMembers,
+        profile: profiles,
+        att: attendance,
+      })
+      .from(lateRequests)
+      .innerJoin(organizationMembers, eq(lateRequests.memberId, organizationMembers.id))
+      .innerJoin(profiles, eq(organizationMembers.profileId, profiles.id))
+      .innerJoin(attendance, eq(lateRequests.attendanceId, attendance.id))
+      .where(
+        isReviewer
+          ? eq(lateRequests.organizationId, orgId)
+          : and(
+              eq(lateRequests.organizationId, orgId),
+              eq(lateRequests.memberId, req.member!.id),
+            ),
+      )
+      .orderBy(desc(lateRequests.createdAt));
+
+    res.json({
+      lateRequests: rows.map((r) => ({
+        ...r.req,
+        employeeName: r.profile.fullName,
+        employeeCode: r.member.employeeCode || `EMP-${100 + r.member.id}`,
+        jobTitle: r.member.jobTitle,
+        location: r.att.location || 'Headquarters',
+      })),
+    });
+  } catch (error) {
+    console.error('Late requests fetch error:', error);
+    res.status(500).json({ error: 'Failed to load late requests.' });
+  }
+});
+
+router.post('/attendance/late-requests', async (req: TenantContextRequest, res) => {
+  try {
+    const orgId = req.organization!.id;
+    const memberId = req.member!.id;
+    const { attendanceId, reason } = req.body ?? {};
+    const parsedAttId = Number(attendanceId);
+
+    if (!Number.isFinite(parsedAttId) || parsedAttId <= 0) {
+      res.status(400).json({ error: 'Valid attendance record is required.' });
+      return;
+    }
+    if (typeof reason !== 'string' || !reason.trim()) {
+      res.status(400).json({ error: 'Please explain the reason for your late check-in.' });
+      return;
+    }
+
+    const attRows = await db
+      .select()
+      .from(attendance)
+      .where(
+        and(
+          eq(attendance.id, parsedAttId),
+          eq(attendance.organizationId, orgId),
+          eq(attendance.memberId, memberId),
+        ),
+      )
+      .limit(1);
+
+    const record = attRows[0];
+    if (!record) {
+      res.status(404).json({ error: 'Attendance record not found.' });
+      return;
+    }
+    if (record.status !== 'late') {
+      res.status(400).json({ error: 'Only late attendance entries can submit a late request.' });
+      return;
+    }
+
+    const existing = await db
+      .select()
+      .from(lateRequests)
+      .where(
+        and(
+          eq(lateRequests.attendanceId, parsedAttId),
+          eq(lateRequests.status, 'pending'),
+        ),
+      )
+      .limit(1);
+
+    if (existing[0]) {
+      res.status(409).json({ error: 'A pending late request already exists for this day.' });
+      return;
+    }
+
+    const inserted = await db
+      .insert(lateRequests)
+      .values({
+        organizationId: orgId,
+        attendanceId: parsedAttId,
+        memberId,
+        date: record.date,
+        reason: reason.trim().slice(0, 500),
+        status: 'pending',
+      })
+      .returning();
+
+    await db.insert(notifications).values({
+      organizationId: orgId,
+      type: 'late_request',
+      title: 'New Late Attendance Request',
+      message: `${req.profile!.fullName} submitted a late request for ${record.date}: "${reason.trim().slice(0, 120)}"`,
+      isRead: false,
+    });
+
+    res.status(201).json({ lateRequest: inserted[0] });
+  } catch (error) {
+    console.error('Late request create error:', error);
+    res.status(500).json({ error: 'Failed to submit late request.' });
+  }
+});
+
+router.patch(
+  '/attendance/late-requests/:id/review',
+  requireRole(ATTENDANCE_REVIEW_ROLES),
+  async (req: TenantContextRequest, res) => {
+    try {
+      const id = Number(req.params.id);
+      const orgId = req.organization!.id;
+      const { status, reviewNotes } = req.body ?? {};
+      if (!['approved', 'rejected'].includes(status)) {
+        res.status(400).json({ error: 'Status must be approved or rejected.' });
+        return;
+      }
+
+      const existingRows = await db
+        .select()
+        .from(lateRequests)
+        .where(and(eq(lateRequests.id, id), eq(lateRequests.organizationId, orgId)))
+        .limit(1);
+
+      const lateReq = existingRows[0];
+      if (!lateReq) {
+        res.status(404).json({ error: 'Late request not found.' });
+        return;
+      }
+
+      const updated = await db
+        .update(lateRequests)
+        .set({
+          status,
+          reviewerMemberId: req.member!.id,
+          reviewNotes:
+            typeof reviewNotes === 'string' && reviewNotes.trim()
+              ? reviewNotes.trim().slice(0, 300)
+              : null,
+        })
+        .where(eq(lateRequests.id, id))
+        .returning();
+
+      // Automatically flip attendance status from "late" to "present" upon approval
+      if (status === 'approved') {
+        await db
+          .update(attendance)
+          .set({ status: 'present', approved: true })
+          .where(
+            and(
+              eq(attendance.id, lateReq.attendanceId),
+              eq(attendance.organizationId, orgId),
+            ),
+          );
+      }
+
+      await db.insert(notifications).values({
+        organizationId: orgId,
+        recipientMemberId: lateReq.memberId,
+        type: 'late_request_review',
+        title: `Late Request ${status === 'approved' ? 'Approved — Marked Present' : 'Rejected'}`,
+        message: `Your late attendance request for ${lateReq.date} was ${status} by ${req.profile!.fullName} (${formatRoleLabel(req.member!.role)}).`,
+        isRead: false,
+      });
+
+      await db.insert(auditLogs).values({
+        organizationId: orgId,
+        actorProfileId: req.profile!.id,
+        actorEmail: req.profile!.email,
+        action: `attendance.late_request_${status}`,
+        entityType: 'late_request',
+        entityId: String(id),
+        details: `Late request for ${lateReq.date} ${status} by ${req.profile!.email}.`,
+      });
+
+      res.json({ lateRequest: updated[0] });
+    } catch (error) {
+      console.error('Late request review error:', error);
+      res.status(500).json({ error: 'Failed to review late request.' });
+    }
+  },
+);
 
 router.post('/attendance/check-in', async (req: TenantContextRequest, res) => {
   try {
@@ -843,7 +1156,7 @@ router.post('/leaves', async (req: TenantContextRequest, res) => {
 
 router.patch(
   '/leaves/:id/review',
-  requireRole(['owner', 'admin', 'hr', 'supervisor', 'manager']),
+  requireRole(ATTENDANCE_REVIEW_ROLES),
   async (req: TenantContextRequest, res) => {
     try {
       const id = Number(req.params.id);

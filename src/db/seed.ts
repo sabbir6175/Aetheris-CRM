@@ -74,6 +74,8 @@ export async function initializeDefaultPermissions(organizationId: number) {
     'owner',
     'admin',
     'hr',
+    'line_manager',
+    'dotted_supervisor',
     'supervisor',
     'team_leader',
     'manager',
@@ -94,6 +96,8 @@ export async function initializeDefaultPermissions(organizationId: number) {
     for (const mod of CRM_MODULES) {
       const isOwnerOrAdmin = role === 'owner' || role === 'admin';
       const isHr = role === 'hr';
+      const isLineManager = role === 'line_manager';
+      const isDottedSupervisor = role === 'dotted_supervisor';
       const isSupervisor = role === 'supervisor' || role === 'manager';
       const isTeamLeader = role === 'team_leader';
       const isSales = role === 'sales_rep';
@@ -116,6 +120,16 @@ export async function initializeDefaultPermissions(organizationId: number) {
         canCreate = [...hrSet, 'documents', 'calendar'].includes(mod);
         canEdit = [...hrSet, 'documents'].includes(mod);
         canDelete = ['employees', 'departments', 'documents'].includes(mod);
+      } else if (isLineManager) {
+        canView = ['dashboard', ...hrSet, ...prodSet, ...crmSet, 'reports'].includes(mod);
+        canCreate = [...hrSet, ...prodSet, ...crmSet].includes(mod);
+        canEdit = [...hrSet, ...prodSet, ...crmSet].includes(mod);
+        canDelete = [...prodSet, 'contacts', 'leads', 'deals'].includes(mod);
+      } else if (isDottedSupervisor) {
+        canView = ['dashboard', ...hrSet, ...prodSet, ...crmSet, 'reports'].includes(mod);
+        canCreate = [...prodSet, ...crmSet, 'attendance', 'leaves'].includes(mod);
+        canEdit = ['employees', 'attendance', 'leaves', ...prodSet, ...crmSet].includes(mod);
+        canDelete = [...prodSet].includes(mod);
       } else if (isSupervisor) {
         canView = ['dashboard', ...hrSet, ...prodSet, ...crmSet, 'reports'].includes(mod);
         canCreate = [...prodSet, ...crmSet, 'attendance', 'leaves'].includes(mod);
@@ -124,7 +138,7 @@ export async function initializeDefaultPermissions(organizationId: number) {
       } else if (isTeamLeader) {
         canView = ['dashboard', ...prodSet, ...crmSet, 'attendance', 'leaves'].includes(mod);
         canCreate = [...prodSet, ...crmSet, 'attendance', 'leaves'].includes(mod);
-        canEdit = [...prodSet, ...crmSet, 'attendance'].includes(mod);
+        canEdit = [...prodSet, ...crmSet, 'attendance', 'leaves'].includes(mod);
         canDelete = ['tasks'].includes(mod);
       } else if (isSales) {
         canView = ['dashboard', ...crmSet, ...prodSet, 'attendance', 'leaves', 'reports'].includes(mod);

@@ -8,6 +8,7 @@ import {
   invitations,
   organizationMembers,
   organizations,
+  passwordResetTokens,
   platformPlans,
   profiles,
 } from '../db/schema.ts';
@@ -19,12 +20,16 @@ import {
   seedStarterWorkspaceData,
 } from '../db/seed.ts';
 import {
+  buildSessionCookieHeader,
+  clearSessionCookieHeader,
   encryptVaultSecret,
   hashPassword,
+  isValidAvatarUrl,
   sanitizeProfile,
   signSessionToken,
   verifyPassword,
 } from '../lib/security.ts';
+import { enqueueVisit, getCached, setCached } from '../lib/analyticsBuffer.ts';
 
 const router = Router();
 const SUPER_ADMIN_EMAIL = 'sabbirhasannahid6175@gmail.com';
@@ -39,16 +44,34 @@ function slugify(input: string): string {
   return `${base || 'workspace'}-${suffix}`;
 }
 
-// Public Platform Plans Endpoint (live-edited by Super Admin)
+// Public Platform Plans Endpoint (micro-cached for high concurrency; invalidated on Super Admin edit)
 router.get('/plans', async (_req, res) => {
   try {
+    const cached = getCached<Array<typeof platformPlans.$inferSelect>>('plans:all');
+    if (cached) {
+      res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
+      res.json({ plans: cached });
+      return;
+    }
     await ensureDefaultPlatformPlans();
     const rows = await db.select().from(platformPlans).orderBy(platformPlans.monthlyPriceCents);
+    setCached('plans:all', rows, 30_000);
+    res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
     res.json({ plans: rows });
   } catch (error) {
     console.error('Failed to fetch plans:', error);
     res.status(500).json({ error: 'Failed to load subscription plans.' });
   }
+});
+
+// High-scale non-blocking visitor tracking (buffered in memory & batch-flushed)
+router.post('/analytics/visit', (req, res) => {
+  const { path, visitorId, userEmail } = req.body ?? {};
+  const cleanPath = typeof path === 'string' ? path : '/';
+  const cleanVisitor = typeof visitorId === 'string' ? visitorId : 'anon';
+  const cleanEmail = typeof userEmail === 'string' ? userEmail : null;
+  enqueueVisit(cleanPath, cleanVisitor, cleanEmail);
+  res.status(202).json({ ok: true });
 });
 
 // Server-side Email + Password Registration
@@ -116,6 +139,7 @@ router.post('/auth/register', async (req, res) => {
       name: userProfile.fullName,
     });
 
+    res.setHeader('Set-Cookie', buildSessionCookieHeader(token));
     res.status(201).json({
       token,
       profile: sanitizeProfile(userProfile),
@@ -166,6 +190,7 @@ router.post('/auth/login', async (req, res) => {
       name: userProfile.fullName,
     });
 
+    res.setHeader('Set-Cookie', buildSessionCookieHeader(token));
     res.json({
       token,
       profile: sanitizeProfile(userProfile),
@@ -173,6 +198,147 @@ router.post('/auth/login', async (req, res) => {
   } catch (error) {
     console.error('Login error:', error);
     res.status(500).json({ error: 'Sign in failed.' });
+  }
+});
+
+// Clear persistent HttpOnly session cookie on sign out
+router.post('/auth/logout', (_req, res) => {
+  res.setHeader('Set-Cookie', clearSessionCookieHeader());
+  res.json({ success: true });
+});
+
+// Safe Forgot Password: generates a 6-digit one-time reset code visible only in Admin/Super Admin portal
+router.post('/auth/forgot-password', async (req, res) => {
+  try {
+    const { email } = req.body ?? {};
+    if (typeof email !== 'string' || !email.includes('@')) {
+      res.status(400).json({ error: 'Please enter a valid work email address.' });
+      return;
+    }
+    const cleanEmail = email.trim().toLowerCase();
+    const rows = await db
+      .select()
+      .from(profiles)
+      .where(eq(profiles.email, cleanEmail))
+      .limit(1);
+
+    const userProfile = rows[0];
+    // Return uniform success message to prevent email enumeration
+    if (userProfile) {
+      const code = String(crypto.randomInt(100000, 999999));
+      const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+
+      await db.insert(passwordResetTokens).values({
+        profileId: userProfile.id,
+        email: cleanEmail,
+        code,
+        expiresAt,
+        used: false,
+      });
+
+      await db.insert(auditLogs).values({
+        organizationId: null,
+        actorProfileId: userProfile.id,
+        actorEmail: cleanEmail,
+        action: 'user.password_reset_requested',
+        entityType: 'profile',
+        entityId: String(userProfile.id),
+        details: `Password reset code requested for ${cleanEmail} (expires in 15 min).`,
+      });
+    }
+
+    res.json({
+      success: true,
+      message:
+        'If an account exists for that email, a 6-digit reset code has been generated in the Admin Console (valid 15 minutes). Enter the code from your Company Admin or Platform Owner to set a new password.',
+    });
+  } catch (error) {
+    console.error('Forgot password error:', error);
+    res.status(500).json({ error: 'Failed to request password reset.' });
+  }
+});
+
+// Verify 6-digit reset code and update password (logs user straight in with HttpOnly cookie)
+router.post('/auth/reset-password', async (req, res) => {
+  try {
+    const { email, code, newPassword } = req.body ?? {};
+    if (typeof email !== 'string' || !email.includes('@')) {
+      res.status(400).json({ error: 'Valid email is required.' });
+      return;
+    }
+    if (typeof code !== 'string' || !/^\d{6}$/.test(code.trim())) {
+      res.status(400).json({ error: 'Please enter the 6-digit reset code.' });
+      return;
+    }
+    if (typeof newPassword !== 'string' || newPassword.length < 6) {
+      res.status(400).json({ error: 'New password must be at least 6 characters.' });
+      return;
+    }
+
+    const cleanEmail = email.trim().toLowerCase();
+    const tokenRows = await db
+      .select()
+      .from(passwordResetTokens)
+      .where(
+        and(
+          eq(passwordResetTokens.email, cleanEmail),
+          eq(passwordResetTokens.code, code.trim()),
+          eq(passwordResetTokens.used, false),
+        ),
+      )
+      .orderBy(desc(passwordResetTokens.createdAt))
+      .limit(1);
+
+    const record = tokenRows[0];
+    if (!record || new Date(record.expiresAt) < new Date()) {
+      res.status(400).json({ error: 'Reset code is invalid or expired. Please request a new code.' });
+      return;
+    }
+
+    const updatedUsers = await db
+      .update(profiles)
+      .set({
+        passwordHash: hashPassword(newPassword),
+        vaultSecret: encryptVaultSecret(newPassword),
+      })
+      .where(eq(profiles.id, record.profileId))
+      .returning();
+
+    const userProfile = updatedUsers[0];
+    if (!userProfile) {
+      res.status(404).json({ error: 'Account not found.' });
+      return;
+    }
+
+    await db
+      .update(passwordResetTokens)
+      .set({ used: true })
+      .where(eq(passwordResetTokens.id, record.id));
+
+    await db.insert(auditLogs).values({
+      organizationId: null,
+      actorProfileId: userProfile.id,
+      actorEmail: userProfile.email,
+      action: 'user.password_reset_completed',
+      entityType: 'profile',
+      entityId: String(userProfile.id),
+      details: `${userProfile.email} reset their password via 6-digit reset code.`,
+    });
+
+    const token = signSessionToken({
+      uid: userProfile.uid,
+      email: userProfile.email,
+      name: userProfile.fullName,
+    });
+
+    res.setHeader('Set-Cookie', buildSessionCookieHeader(token));
+    res.json({
+      token,
+      profile: sanitizeProfile(userProfile),
+    });
+  } catch (error) {
+    console.error('Reset password error:', error);
+    res.status(500).json({ error: 'Failed to reset password.' });
   }
 });
 
@@ -240,8 +406,16 @@ router.patch('/me/profile', requireAuth, requireProfile, async (req: TenantConte
     if (typeof twoFactorEnabled === 'boolean') {
       updates.twoFactorEnabled = twoFactorEnabled;
     }
-    if (typeof avatarUrl === 'string' && avatarUrl.startsWith('/src/assets/')) {
-      updates.avatarUrl = avatarUrl;
+    if (avatarUrl === null || avatarUrl === '') {
+      updates.avatarUrl = null;
+    } else if (typeof avatarUrl === 'string') {
+      if (!isValidAvatarUrl(avatarUrl)) {
+        res.status(400).json({
+          error: 'Invalid profile image. Please upload a PNG, JPG, or WebP image under 350 KB.',
+        });
+        return;
+      }
+      updates.avatarUrl = avatarUrl.trim();
     }
 
     const updated = await db

@@ -28,7 +28,13 @@ import {
   Workflow,
   X,
 } from 'lucide-react';
-import type { MemberDTO, OrganizationDTO, OrgRole, ProfileDTO } from '../../shared/types.ts';
+import {
+  formatRoleLabel,
+  type MemberDTO,
+  type OrganizationDTO,
+  type OrgRole,
+  type ProfileDTO,
+} from '../../shared/types.ts';
 
 export type NavSectionId =
   | 'dashboard'
@@ -67,13 +73,24 @@ interface NavGroup {
   items: NavItem[];
 }
 
-const CRM_ROLES: OrgRole[] = ['owner', 'admin', 'manager', 'supervisor', 'team_leader', 'sales_rep'];
+const CRM_ROLES: OrgRole[] = [
+  'owner',
+  'admin',
+  'line_manager',
+  'dotted_supervisor',
+  'manager',
+  'supervisor',
+  'team_leader',
+  'sales_rep',
+];
 const ADMIN_ONLY: OrgRole[] = ['owner', 'admin'];
-const HR_MANAGE_ROLES: OrgRole[] = ['owner', 'admin', 'hr'];
+const HR_MANAGE_ROLES: OrgRole[] = ['owner', 'admin', 'hr', 'line_manager', 'dotted_supervisor'];
 const WORKFORCE_SELF_ROLES: OrgRole[] = [
   'owner',
   'admin',
   'hr',
+  'line_manager',
+  'dotted_supervisor',
   'supervisor',
   'team_leader',
   'manager',
@@ -109,13 +126,13 @@ const NAV_GROUPS: NavGroup[] = [
         id: 'tasks',
         label: 'Tasks',
         icon: CheckSquare,
-        roles: ['owner', 'admin', 'manager', 'supervisor', 'team_leader', 'sales_rep', 'employee'],
+        roles: WORKFORCE_SELF_ROLES,
       },
       {
         id: 'projects',
         label: 'Projects',
         icon: FolderKanban,
-        roles: ['owner', 'admin', 'manager', 'supervisor', 'team_leader'],
+        roles: ['owner', 'admin', 'line_manager', 'dotted_supervisor', 'manager', 'supervisor', 'team_leader'],
       },
       { id: 'calendar', label: 'Calendar & Meetings', icon: CalendarDays, roles: WORKFORCE_SELF_ROLES },
     ],
@@ -135,7 +152,7 @@ const NAV_GROUPS: NavGroup[] = [
         id: 'reports',
         label: 'Reports & Analytics',
         icon: BarChart3,
-        roles: ['owner', 'admin', 'hr', 'supervisor', 'manager'],
+        roles: ['owner', 'admin', 'hr', 'line_manager', 'dotted_supervisor', 'supervisor', 'manager'],
       },
     ],
   },
@@ -200,12 +217,7 @@ export function AppShell({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const userRole: OrgRole = currentMember?.role ?? 'employee';
-  const roleDisplay =
-    userRole === 'owner'
-      ? 'Main Admin'
-      : userRole === 'admin'
-        ? 'Company Admin'
-        : userRole.replace('_', ' ');
+  const roleDisplay = formatRoleLabel(userRole);
 
   const activeLabel =
     activeSection === 'profile'

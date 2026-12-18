@@ -51,3 +51,168 @@
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(5, 150, 105, 0.6);
 }
+
+/* Smooth continuous perimeter border animation for cards & buttons */
+@property --aetheris-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes aetheris-spin-border {
+  0% {
+    --aetheris-angle: 0deg;
+  }
+  100% {
+    --aetheris-angle: 360deg;
+  }
+}
+
+@keyframes aetheris-btn-orbit {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.aetheris-glow-card {
+  position: relative;
+  isolation: isolate;
+}
+
+.aetheris-glow-card::before {
+  content: '';
+  position: absolute;
+  inset: -1.5px;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: conic-gradient(
+    from var(--aetheris-angle),
+    rgba(16, 185, 129, 0.14) 0deg,
+    rgba(5, 150, 105, 0.85) 65deg,
+    rgba(52, 211, 153, 0.95) 115deg,
+    rgba(16, 185, 129, 0.12) 190deg,
+    rgba(16, 185, 129, 0.14) 360deg
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  animation: aetheris-spin-border 7s linear infinite;
+  z-index: 2;
+}
+
+.aetheris-glow-btn {
+  position: relative;
+  isolation: isolate;
+  box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.35);
+}
+
+.aetheris-glow-btn::after {
+  content: '';
+  position: absolute;
+  inset: -2.5px;
+  border-radius: inherit;
+  padding: 2px;
+  background: linear-gradient(
+    110deg,
+    rgba(16, 185, 129, 0.18),
+    rgba(5, 150, 105, 0.95),
+    rgba(110, 231, 183, 0.95),
+    rgba(4, 120, 87, 0.85),
+    rgba(16, 185, 129, 0.18)
+  );
+  background-size: 300% 300%;
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  animation: aetheris-btn-orbit 4s ease-in-out infinite;
+  opacity: 0.9;
+}
+
+/* Automatically apply subtle infinite perimeter animation to key UI cards & primary buttons */
+@layer components {
+  .bg-white.border.rounded-xl,
+  .bg-white.border.rounded-2xl {
+    position: relative;
+  }
+
+  .bg-white.border.rounded-xl::before,
+  .bg-white.border.rounded-2xl::before {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    padding: 1.25px;
+    background: conic-gradient(
+      from var(--aetheris-angle),
+      transparent 0deg,
+      rgba(16, 185, 129, 0.42) 55deg,
+      rgba(52, 211, 153, 0.58) 90deg,
+      transparent 165deg,
+      transparent 360deg
+    );
+    -webkit-mask:
+      linear-gradient(#fff 0 0) content-box,
+      linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    pointer-events: none;
+    animation: aetheris-spin-border 9s linear infinite;
+    opacity: 0.85;
+  }
+
+  button.bg-emerald-600,
+  button.bg-emerald-700,
+  a.bg-emerald-600 {
+    position: relative;
+  }
+
+  button.bg-emerald-600::after,
+  button.bg-emerald-700::after,
+  a.bg-emerald-600::after {
+    content: '';
+    position: absolute;
+    inset: -2px;
+    border-radius: inherit;
+    padding: 1.5px;
+    background: linear-gradient(
+      120deg,
+      rgba(16, 185, 129, 0.25),
+      rgba(52, 211, 153, 0.95),
+      rgba(5, 150, 105, 0.9),
+      rgba(16, 185, 129, 0.25)
+    );
+    background-size: 280% 280%;
+    -webkit-mask:
+      linear-gradient(#fff 0 0) content-box,
+      linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    pointer-events: none;
+    animation: aetheris-btn-orbit 4.2s linear infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aetheris-glow-card::before,
+  .aetheris-glow-btn::after,
+  .bg-white.border.rounded-xl::before,
+  .bg-white.border.rounded-2xl::before,
+  button.bg-emerald-600::after,
+  button.bg-emerald-700::after,
+  a.bg-emerald-600::after {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+}

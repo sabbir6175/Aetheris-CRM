@@ -200,11 +200,23 @@ export function ThreeBackdrop({ variant = 'hero' }: ThreeBackdropProps) {
 
     let pointerX = 0;
     let pointerY = 0;
+    let scrollProgress = 0;
+
+    const updateScroll = () => {
+      const maxScroll = Math.max(
+        1,
+        document.documentElement.scrollHeight - window.innerHeight,
+      );
+      scrollProgress = Math.min(1, Math.max(0, window.scrollY / maxScroll));
+    };
+    updateScroll();
+
     const handlePointerMove = (e: PointerEvent) => {
       pointerX = (e.clientX / window.innerWidth) * 2 - 1;
       pointerY = -(e.clientY / window.innerHeight) * 2 + 1;
     };
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
+    window.addEventListener('scroll', updateScroll, { passive: true });
 
     const handleResize = () => {
       const w = container.clientWidth || window.innerWidth;
@@ -212,6 +224,7 @@ export function ThreeBackdrop({ variant = 'hero' }: ThreeBackdropProps) {
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      updateScroll();
     };
     window.addEventListener('resize', handleResize);
 
@@ -252,21 +265,43 @@ export function ThreeBackdrop({ variant = 'hero' }: ThreeBackdropProps) {
         particles.rotation.y = elapsed * 0.018;
         particles.position.y = Math.sin(elapsed * 0.45) * 0.18;
 
+        // Scroll path: smoothly travel from LEFT (-3.6) → CENTER (0) → RIGHT (+3.6)
+        // plus a gentle continuous sine drift when near top of short pages
+        const span = variant === 'hero' ? 3.8 : 3.4;
+        const scrollX =
+          scrollProgress <= 0.5
+            ? THREE.MathUtils.lerp(-span, 0, scrollProgress * 2)
+            : THREE.MathUtils.lerp(0, span, (scrollProgress - 0.5) * 2);
+        const scrollY = Math.sin(scrollProgress * Math.PI * 2) * 0.55;
+        const scrollZ = baseZ + Math.sin(scrollProgress * Math.PI) * 0.9;
+
         _vec3.set(
-          baseX + pointerX * 0.35,
-          baseY + pointerY * 0.25,
-          baseZ,
+          scrollX + pointerX * 0.35 + Math.sin(elapsed * 0.28) * 0.18,
+          baseY + scrollY + pointerY * 0.25,
+          scrollZ,
         );
         sculpture.position.x = THREE.MathUtils.damp(
           sculpture.position.x,
           _vec3.x,
-          3.0,
+          3.2,
           delta,
         );
         sculpture.position.y = THREE.MathUtils.damp(
           sculpture.position.y,
           _vec3.y,
+          3.2,
+          delta,
+        );
+        sculpture.position.z = THREE.MathUtils.damp(
+          sculpture.position.z,
+          _vec3.z,
           3.0,
+          delta,
+        );
+        sculpture.rotation.z = THREE.MathUtils.damp(
+          sculpture.rotation.z,
+          (scrollProgress - 0.5) * 0.38,
+          2.6,
           delta,
         );
       }
@@ -290,6 +325,7 @@ export function ThreeBackdrop({ variant = 'hero' }: ThreeBackdropProps) {
       cancelAnimationFrame(frameId);
       window.clearTimeout(frameId);
       window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('scroll', updateScroll);
       window.removeEventListener('resize', handleResize);
 
       coreGeo.dispose();

@@ -3,16 +3,31 @@ import { desc, eq } from 'drizzle-orm';
 import crypto from 'node:crypto';
 import { db } from '../db/index.ts';
 import {
+  attendance,
   auditLogs,
+  automationRules,
+  companyNotices,
+  companyPolicies,
+  contacts,
+  crmCompanies,
+  deals,
   departments,
+  documents,
+  emailLogs,
+  events,
+  invitations,
+  leads,
+  leaveRequests,
   organizationMembers,
   organizations,
   passwordResetTokens,
   payments,
   platformPlans,
   profiles,
+  projects,
   subscriptions,
   supportTickets,
+  tasks,
 } from '../db/schema.ts';
 import { requireAuth } from '../middleware/auth.ts';
 import {
@@ -45,7 +60,7 @@ function makeSlug(name: string): string {
   return `${base || 'company'}-${crypto.randomBytes(2).toString('hex')}`;
 }
 
-router.get('/overview', async (_req: TenantContextRequest, res) => {
+router.get('/overview', async (req: TenantContextRequest, res) => {
   try {
     await ensureDefaultPlatformPlans();
 
@@ -60,6 +75,22 @@ router.get('/overview', async (_req: TenantContextRequest, res) => {
       audits,
       resetCodes,
       visitorAnalytics,
+      allContacts,
+      allLeads,
+      allDeals,
+      allCrmCompanies,
+      allDepartments,
+      allProjects,
+      allTasks,
+      allEvents,
+      allDocuments,
+      allAttendance,
+      allLeaves,
+      allNotices,
+      allPolicies,
+      allEmails,
+      allAutomations,
+      allInvitations,
     ] = await Promise.all([
       db.select().from(organizations).orderBy(desc(organizations.createdAt)),
       db.select().from(profiles).orderBy(desc(profiles.createdAt)),
@@ -76,6 +107,22 @@ router.get('/overview', async (_req: TenantContextRequest, res) => {
         .orderBy(desc(passwordResetTokens.createdAt))
         .limit(40),
       getVisitorAnalyticsSummary(),
+      db.select({ id: contacts.id }).from(contacts),
+      db.select({ id: leads.id }).from(leads),
+      db.select({ id: deals.id, value: deals.value, status: deals.status, stage: deals.stage }).from(deals),
+      db.select({ id: crmCompanies.id }).from(crmCompanies),
+      db.select({ id: departments.id }).from(departments),
+      db.select({ id: projects.id, status: projects.status }).from(projects),
+      db.select({ id: tasks.id, status: tasks.status }).from(tasks),
+      db.select({ id: events.id }).from(events),
+      db.select({ id: documents.id }).from(documents),
+      db.select({ id: attendance.id, status: attendance.status }).from(attendance),
+      db.select({ id: leaveRequests.id, status: leaveRequests.status }).from(leaveRequests),
+      db.select({ id: companyNotices.id }).from(companyNotices),
+      db.select({ id: companyPolicies.id }).from(companyPolicies),
+      db.select({ id: emailLogs.id }).from(emailLogs),
+      db.select({ id: automationRules.id, isActive: automationRules.isActive }).from(automationRules),
+      db.select({ id: invitations.id, status: invitations.status }).from(invitations),
     ]);
 
     const userByUid = new Map(users.map((u) => [u.uid, u]));
@@ -93,22 +140,99 @@ router.get('/overview', async (_req: TenantContextRequest, res) => {
 
     const totalRevenueCollectedCents = pays.reduce((sum, p) => sum + (p.amountCents || 0), 0);
 
-    const planDistribution = plans.map((plan) => ({
-      tier: plan.tier,
-      name: plan.name,
-      count: orgs.filter((o) => o.planTier === plan.tier).length,
-    }));
+    const planDistribution = plans.map((plan) => {
+      const matching = orgs.filter((o) => o.planTier === plan.tier);
+      const tierMrrCents = matching
+        .filter((o) => o.status === 'active')
+        .reduce(
+          (sum, o) => sum + (o.billingCycle === 'annual' ? plan.annualPriceCents : plan.monthlyPriceCents),
+          0,
+        );
+      return {
+        tier: plan.tier,
+        name: plan.name,
+        count: matching.length,
+        mrr: Math.round(tierMrrCents / 100),
+      };
+    });
+
+    const roleCountMap = new Map<string, number>();
+    for (const m of members) {
+      roleCountMap.set(m.role, (roleCountMap.get(m.role) ?? 0) + 1);
+    }
+    const roleOrder = [
+      'owner',
+      'admin',
+      'hr',
+      'line_manager',
+      'dotted_supervisor',
+      'supervisor',
+      'manager',
+      'team_leader',
+      'sales_rep',
+      'employee',
+    ];
+    const roleDistribution = roleOrder
+      .filter((r) => (roleCountMap.get(r) ?? 0) > 0)
+      .map((role) => ({
+        role,
+        count: roleCountMap.get(role) ?? 0,
+      }));
+
+    const totalDealValue = allDeals.reduce((sum, d) => sum + (d.value || 0), 0);
+    const wonDealValue = allDeals
+      .filter((d) => d.status === 'won' || d.stage === 'Won')
+      .reduce((sum, d) => sum + (d.value || 0), 0);
+    const totalPayrollMonthly = members.reduce((sum, m) => sum + (m.monthlySalary || 0), 0);
+
+    const crmContentStats = {
+      contacts: allContacts.length,
+      leads: allLeads.length,
+      deals: allDeals.length,
+      totalDealValue,
+      wonDealValue,
+      crmCompanies: allCrmCompanies.length,
+      departments: allDepartments.length,
+      projects: allProjects.length,
+      activeProjects: allProjects.filter((p) => p.status !== 'Completed').length,
+      tasks: allTasks.length,
+      openTasks: allTasks.filter((t) => t.status !== 'Completed' && t.status !== 'Cancelled').length,
+      completedTasks: allTasks.filter((t) => t.status === 'Completed').length,
+      events: allEvents.length,
+      documents: allDocuments.length,
+      attendanceLogs: allAttendance.length,
+      presentLogs: allAttendance.filter((a) => a.status === 'present').length,
+      lateLogs: allAttendance.filter((a) => a.status === 'late').length,
+      leaveRequests: allLeaves.length,
+      pendingLeaves: allLeaves.filter((l) => l.status === 'pending').length,
+      companyNotices: allNotices.length,
+      companyPolicies: allPolicies.length,
+      emailLogs: allEmails.length,
+      automations: allAutomations.length,
+      activeAutomations: allAutomations.filter((a) => a.isActive).length,
+      invitations: allInvitations.length,
+      pendingInvitations: allInvitations.filter((i) => i.status === 'pending').length,
+      totalPayrollMonthly,
+    };
 
     const enrichedOrganizations = orgs.map((org) => {
       const owner = userByUid.get(org.ownerUid);
       const memberCount = members.filter((m) => m.organizationId === org.id).length;
       const latestSub = subs.find((s) => s.organizationId === org.id);
+      const plan = planByTier.get(org.planTier);
+      const orgMrrCents =
+        org.status === 'active' && plan
+          ? org.billingCycle === 'annual'
+            ? plan.annualPriceCents
+            : plan.monthlyPriceCents
+          : 0;
       return {
         ...org,
         ownerName: owner?.fullName ?? 'Workspace Owner',
         ownerEmail: owner?.email ?? org.ownerUid,
         memberCount,
         nextBillingDate: latestSub?.nextBillingDate ?? null,
+        mrr: Math.round(orgMrrCents / 100),
       };
     });
 
@@ -146,12 +270,20 @@ router.get('/overview', async (_req: TenantContextRequest, res) => {
     }));
 
     const activeResetCodes = resetCodes.filter((r) => new Date(r.expiresAt) > new Date());
+    const ownerProfile = req.profile!;
 
     res.json({
+      ownerAccount: {
+        ...sanitizeProfile(ownerProfile),
+        hasPassword: Boolean(ownerProfile.passwordHash),
+        createdAt: ownerProfile.createdAt,
+      },
       stats: {
         totalCompanies: orgs.length,
         activeCompanies,
+        suspendedCompanies: orgs.filter((o) => o.status === 'suspended').length,
         totalUsers: users.length,
+        passwordEnabledUsers: users.filter((u) => Boolean(u.passwordHash)).length,
         totalMemberships: members.length,
         totalSubscriptions: subs.length,
         totalPurchases: pays.length,
@@ -167,6 +299,8 @@ router.get('/overview', async (_req: TenantContextRequest, res) => {
         openTickets: tickets.filter((t) => t.status !== 'Resolved').length,
         pendingResetCodes: activeResetCodes.length,
       },
+      crmContentStats,
+      roleDistribution,
       visitorAnalytics,
       planDistribution,
       organizations: enrichedOrganizations,

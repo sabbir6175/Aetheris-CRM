@@ -28,7 +28,10 @@ import { CrmModules } from './components/modules/CrmModules.tsx';
 import { HrModules } from './components/modules/HrModules.tsx';
 import { ProductivityModules } from './components/modules/ProductivityModules.tsx';
 import { AdminAndPlatformModules } from './components/modules/AdminAndPlatformModules.tsx';
+import { SuperAdminConsole } from './components/modules/SuperAdminConsole.tsx';
 import type {
+  CompanyNoticeDTO,
+  CompanyPolicyDTO,
   LateRequestDTO,
   MemberDTO,
   OrganizationDTO,
@@ -132,6 +135,8 @@ export default function App() {
   const [invitations, setInvitations] = useState([]);
   const [payments, setPayments] = useState([]);
   const [tickets, setTickets] = useState([]);
+  const [notices, setNotices] = useState<CompanyNoticeDTO[]>([]);
+  const [policies, setPolicies] = useState<CompanyPolicyDTO[]>([]);
 
   const hasSession = Boolean(firebaseUser || hasServerSession);
 
@@ -203,6 +208,8 @@ export default function App() {
           '/api/org/invitations',
           '/api/org/billing',
           '/api/org/support-tickets',
+          '/api/org/notices',
+          '/api/org/policies',
         ];
 
         const responses = await Promise.all(
@@ -231,6 +238,8 @@ export default function App() {
         setInvitations(payloads[18].invitations ?? []);
         setPayments(payloads[19].payments ?? []);
         setTickets(payloads[20].tickets ?? []);
+        setNotices(payloads[21].notices ?? []);
+        setPolicies(payloads[22].policies ?? []);
       } catch (err: unknown) {
         showError(err instanceof Error ? err.message : 'Failed to sync workspace data.');
       } finally {
@@ -491,63 +500,16 @@ export default function App() {
             </div>
           </div>
         ) : (
-          <div className="relative z-10 min-h-screen flex flex-col bg-[#f8fafc]">
-            <header className="sticky top-0 z-30 flex items-center justify-between gap-4 px-5 lg:px-8 py-3.5 bg-white border-b border-slate-200">
-              <div className="flex items-center gap-3 min-w-0">
-                <img
-                  src="/assets/aistudio/Aetheris_CRM_Gradient_Logo_617844d6.png"
-                  alt="Aetheris CRM"
-                  className="h-8 w-auto object-contain shrink-0"
-                />
-                <div className="min-w-0">
-                  <h1 className="font-display text-sm font-bold text-slate-900 truncate">
-                    Private Platform Owner Console
-                  </h1>
-                  <p className="text-[11px] text-slate-500 truncate">{profile.email}</p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={handleReturnToWebsite}
-                  className="px-3.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-semibold text-slate-700 flex items-center gap-1.5 whitespace-nowrap"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>Public App</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => logOut()}
-                  className="px-3.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 border border-red-200 text-xs font-semibold text-red-700 flex items-center gap-1.5 whitespace-nowrap"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>Sign Out</span>
-                </button>
-              </div>
-            </header>
-
-            <main className="flex-1 p-5 lg:p-8 max-w-[1440px] w-full mx-auto">
-              <AdminAndPlatformModules
-                section="platform_admin"
-                profile={profile}
-                organization={activeOrganization}
-                currentMember={currentMember}
-                overview={overview}
-                notifications={notifications}
-                automations={automations}
-                permissions={permissions}
-                invitations={invitations}
-                payments={payments}
-                tickets={tickets}
-                leads={leads}
-                deals={deals}
-                onSignOut={() => logOut()}
-                onRefresh={handleRefreshAll}
-                onError={showError}
-              />
-            </main>
-          </div>
+          <SuperAdminConsole
+            profile={profile}
+            onRefreshProfile={loadSessionContext}
+            onReturnToWebsite={handleReturnToWebsite}
+            onSignOut={() => {
+              window.history.replaceState({}, '', '/');
+              void logOut();
+            }}
+            onError={showError}
+          />
         )
       ) : !hasSession ? (
         <AuthPortal
@@ -617,10 +579,17 @@ export default function App() {
               {activeSection === 'dashboard' && (
                 <DashboardView
                   overview={overview}
+                  organization={activeOrganization}
                   currency={activeOrganization.currency}
                   role={effectiveRole}
                   currentMember={currentMember}
+                  employees={employees}
+                  attendanceRecords={attendanceRecords}
+                  notices={notices}
+                  policies={policies}
                   loading={workspaceLoading}
+                  onRefresh={handleRefreshAll}
+                  onError={showError}
                   onNavigate={(sec) => {
                     if (canAccessSection(effectiveRole, sec)) {
                       setActiveSection(sec);

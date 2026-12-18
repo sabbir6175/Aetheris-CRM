@@ -4,6 +4,8 @@ import { db } from '../db/index.ts';
 import {
   auditLogs,
   automationRules,
+  companyNotices,
+  companyPolicies,
   documents,
   emailLogs,
   events,
@@ -24,6 +26,7 @@ import {
   requireRole,
   type TenantContextRequest,
 } from '../middleware/tenant.ts';
+import { formatRoleLabel } from '../shared/types.ts';
 
 const router = Router();
 router.use(requireAuth, requireOrgMember);
@@ -734,4 +737,266 @@ router.post('/support-tickets', async (req: TenantContextRequest, res) => {
   }
 });
 
+// COMPANY NOTICES BOARD
+router.get('/notices', async (req: TenantContextRequest, res) => {
+  try {
+    const rows = await db
+      .select()
+      .from(companyNotices)
+      .where(eq(companyNotices.organizationId, req.organization!.id))
+      .orderBy(desc(companyNotices.isPinned), desc(companyNotices.createdAt));
+    res.json({ notices: rows });
+  } catch (error) {
+    console.error('Notices fetch error:', error);
+    res.status(500).json({ error: 'Failed to fetch company notices.' });
+  }
+});
+
+router.post(
+  '/notices',
+  requireRole(['owner', 'admin', 'hr']),
+  async (req: TenantContextRequest, res) => {
+    try {
+      const orgId = req.organization!.id;
+      const { title, category, priority, content, isPinned } = req.body ?? {};
+      if (typeof title !== 'string' || !title.trim() || typeof content !== 'string' || !content.trim()) {
+        res.status(400).json({ error: 'Notice title and message content are required.' });
+        return;
+      }
+      const allowedPriorities = ['Urgent', 'Important', 'Normal'];
+      const cleanPriority = allowedPriorities.includes(priority) ? priority : 'Normal';
+      const cleanCategory =
+        typeof category === 'string' && category.trim() ? category.trim().slice(0, 40) : 'Announcement';
+
+      const [inserted] = await db
+        .insert(companyNotices)
+        .values({
+          organizationId: orgId,
+          title: title.trim().slice(0, 140),
+          category: cleanCategory,
+          priority: cleanPriority,
+          content: content.trim().slice(0, 3000),
+          isPinned: Boolean(isPinned),
+          postedByName: req.profile!.fullName,
+          postedByRole: formatRoleLabel(req.member!.role),
+        })
+        .returning();
+
+      await db.insert(notifications).values({
+        organizationId: orgId,
+        type: 'notice',
+        title: `${cleanPriority === 'Urgent' ? 'URGENT: ' : ''}Notice: ${inserted.title}`,
+        message: `${req.profile!.fullName} posted a new company notice (${cleanCategory}).`,
+        isRead: false,
+      });
+
+      await db.insert(auditLogs).values({
+        organizationId: orgId,
+        actorProfileId: req.profile!.id,
+        actorEmail: req.profile!.email,
+        action: 'notice.created',
+        entityType: 'company_notice',
+        entityId: String(inserted.id),
+        details: `Posted company notice "${inserted.title}".`,
+      });
+
+      res.status(201).json({ notice: inserted });
+    } catch (error) {
+      console.error('Notice create error:', error);
+      res.status(500).json({ error: 'Failed to publish company notice.' });
+    }
+  },
+);
+
+router.patch(
+  '/notices/:id',
+  requireRole(['owner', 'admin', 'hr']),
+  async (req: TenantContextRequest, res) => {
+    try {
+      const id = Number(req.params.id);
+      const orgId = req.organization!.id;
+      const { title, category, priority, content, isPinned } = req.body ?? {};
+      const allowedPriorities = ['Urgent', 'Important', 'Normal'];
+
+      const updated = await db
+        .update(companyNotices)
+        .set({
+          ...(typeof title === 'string' && title.trim() ? { title: title.trim().slice(0, 140) } : {}),
+          ...(typeof category === 'string' && category.trim()
+            ? { category: category.trim().slice(0, 40) }
+            : {}),
+          ...(typeof priority === 'string' && allowedPriorities.includes(priority)
+            ? { priority }
+            : {}),
+          ...(typeof content === 'string' && content.trim()
+            ? { content: content.trim().slice(0, 3000) }
+            : {}),
+          ...(typeof isPinned === 'boolean' ? { isPinned } : {}),
+        })
+        .where(and(eq(companyNotices.id, id), eq(companyNotices.organizationId, orgId)))
+        .returning();
+
+      if (!updated[0]) {
+        res.status(404).json({ error: 'Notice not found.' });
+        return;
+      }
+
+      res.json({ notice: updated[0] });
+    } catch (error) {
+      console.error('Notice update error:', error);
+      res.status(500).json({ error: 'Failed to update company notice.' });
+    }
+  },
+);
+
+router.delete(
+  '/notices/:id',
+  requireRole(['owner', 'admin', 'hr']),
+  async (req: TenantContextRequest, res) => {
+    try {
+      const id = Number(req.params.id);
+      await db
+        .delete(companyNotices)
+        .where(and(eq(companyNotices.id, id), eq(companyNotices.organizationId, req.organization!.id)));
+      res.json({ success: true });
+    } catch (error) {
+      console.error('Notice delete error:', error);
+      res.status(500).json({ error: 'Failed to delete company notice.' });
+    }
+  },
+);
+
+// COMPANY POLICIES HUB
+router.get('/policies', async (req: TenantContextRequest, res) => {
+  try {
+    const rows = await db
+      .select()
+      .from(companyPolicies)
+      .where(eq(companyPolicies.organizationId, req.organization!.id))
+      .orderBy(desc(companyPolicies.updatedAt));
+    res.json({ policies: rows });
+  } catch (error) {
+    console.error('Policies fetch error:', error);
+    res.status(500).json({ error: 'Failed to fetch company policies.' });
+  }
+});
+
+router.post(
+  '/policies',
+  requireRole(['owner', 'admin', 'hr']),
+  async (req: TenantContextRequest, res) => {
+    try {
+      const orgId = req.organization!.id;
+      const { title, category, summary, content, effectiveDate } = req.body ?? {};
+      if (
+        typeof title !== 'string' ||
+        !title.trim() ||
+        typeof summary !== 'string' ||
+        !summary.trim() ||
+        typeof content !== 'string' ||
+        !content.trim()
+      ) {
+        res.status(400).json({ error: 'Policy title, summary, and full details are required.' });
+        return;
+      }
+
+      const [inserted] = await db
+        .insert(companyPolicies)
+        .values({
+          organizationId: orgId,
+          title: title.trim().slice(0, 140),
+          category:
+            typeof category === 'string' && category.trim()
+              ? category.trim().slice(0, 40)
+              : 'General',
+          summary: summary.trim().slice(0, 300),
+          content: content.trim().slice(0, 6000),
+          effectiveDate:
+            typeof effectiveDate === 'string' && effectiveDate.trim()
+              ? effectiveDate.trim().slice(0, 20)
+              : new Date().toISOString().slice(0, 10),
+          updatedByName: req.profile!.fullName,
+        })
+        .returning();
+
+      await db.insert(auditLogs).values({
+        organizationId: orgId,
+        actorProfileId: req.profile!.id,
+        actorEmail: req.profile!.email,
+        action: 'policy.created',
+        entityType: 'company_policy',
+        entityId: String(inserted.id),
+        details: `Created company policy "${inserted.title}".`,
+      });
+
+      res.status(201).json({ policy: inserted });
+    } catch (error) {
+      console.error('Policy create error:', error);
+      res.status(500).json({ error: 'Failed to create company policy.' });
+    }
+  },
+);
+
+router.patch(
+  '/policies/:id',
+  requireRole(['owner', 'admin', 'hr']),
+  async (req: TenantContextRequest, res) => {
+    try {
+      const id = Number(req.params.id);
+      const orgId = req.organization!.id;
+      const { title, category, summary, content, effectiveDate } = req.body ?? {};
+
+      const updated = await db
+        .update(companyPolicies)
+        .set({
+          ...(typeof title === 'string' && title.trim() ? { title: title.trim().slice(0, 140) } : {}),
+          ...(typeof category === 'string' && category.trim()
+            ? { category: category.trim().slice(0, 40) }
+            : {}),
+          ...(typeof summary === 'string' && summary.trim()
+            ? { summary: summary.trim().slice(0, 300) }
+            : {}),
+          ...(typeof content === 'string' && content.trim()
+            ? { content: content.trim().slice(0, 6000) }
+            : {}),
+          ...(typeof effectiveDate === 'string' && effectiveDate.trim()
+            ? { effectiveDate: effectiveDate.trim().slice(0, 20) }
+            : {}),
+          updatedByName: req.profile!.fullName,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(companyPolicies.id, id), eq(companyPolicies.organizationId, orgId)))
+        .returning();
+
+      if (!updated[0]) {
+        res.status(404).json({ error: 'Policy not found.' });
+        return;
+      }
+
+      res.json({ policy: updated[0] });
+    } catch (error) {
+      console.error('Policy update error:', error);
+      res.status(500).json({ error: 'Failed to update company policy.' });
+    }
+  },
+);
+
+router.delete(
+  '/policies/:id',
+  requireRole(['owner', 'admin', 'hr']),
+  async (req: TenantContextRequest, res) => {
+    try {
+      const id = Number(req.params.id);
+      await db
+        .delete(companyPolicies)
+        .where(and(eq(companyPolicies.id, id), eq(companyPolicies.organizationId, req.organization!.id)));
+      res.json({ success: true });
+    } catch (error) {
+      console.error('Policy delete error:', error);
+      res.status(500).json({ error: 'Failed to delete company policy.' });
+    }
+  },
+);
+
 export default router;
+

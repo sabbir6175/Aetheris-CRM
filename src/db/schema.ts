@@ -77,6 +77,9 @@ export const organizationMembers = pgTable('organization_members', {
   annualLeaveBalance: integer('annual_leave_balance').notNull().default(18),
   sickLeaveBalance: integer('sick_leave_balance').notNull().default(10),
   casualLeaveBalance: integer('casual_leave_balance').notNull().default(7),
+  monthlySalary: integer('monthly_salary').notNull().default(0),
+  salaryCurrency: text('salary_currency').notNull().default('USD'),
+  workLocation: text('work_location').default('Headquarters'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -455,3 +458,34 @@ export const siteVisits = pgTable('site_visits', {
   userEmail: text('user_email'),
   visitedAt: timestamp('visited_at').defaultNow().notNull(),
 });
+
+export const companyNotices = pgTable('company_notices', {
+  id: serial('id').primaryKey(),
+  organizationId: integer('organization_id')
+    .references(() => organizations.id, { onDelete: 'cascade' })
+    .notNull(),
+  title: text('title').notNull(),
+  category: text('category').notNull().default('Announcement'),
+  priority: text('priority').notNull().default('Normal'),
+  content: text('content').notNull(),
+  isPinned: boolean('is_pinned').notNull().default(false),
+  postedByName: text('posted_by_name').notNull(),
+  postedByRole: text('posted_by_role').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const companyPolicies = pgTable('company_policies', {
+  id: serial('id').primaryKey(),
+  organizationId: integer('organization_id')
+    .references(() => organizations.id, { onDelete: 'cascade' })
+    .notNull(),
+  title: text('title').notNull(),
+  category: text('category').notNull().default('General'),
+  summary: text('summary').notNull(),
+  content: text('content').notNull(),
+  effectiveDate: text('effective_date').notNull(),
+  updatedByName: text('updated_by_name').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+

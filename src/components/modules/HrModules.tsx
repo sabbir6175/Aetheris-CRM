@@ -21,7 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { authFetch } from '../../lib/firebase.ts';
-import { downloadCsv } from '../../lib/exportCsv.ts';
+import { downloadCsv, formatCurrency } from '../../lib/exportCsv.ts';
 import {
   ALL_ASSIGNABLE_ROLES,
   ATTENDANCE_REVIEW_ROLES,
@@ -148,6 +148,9 @@ export function HrModules({
   const [empAnnualLeave, setEmpAnnualLeave] = useState('18');
   const [empSickLeave, setEmpSickLeave] = useState('10');
   const [empCasualLeave, setEmpCasualLeave] = useState('7');
+  const [empSalary, setEmpSalary] = useState('0');
+  const [empSalaryCurrency, setEmpSalaryCurrency] = useState(organization?.currency || 'USD');
+  const [empWorkLocation, setEmpWorkLocation] = useState('Headquarters');
   const [creatingEmp, setCreatingEmp] = useState(false);
 
   // Full Edit Employee Modal
@@ -164,6 +167,9 @@ export function HrModules({
   const [edAnnual, setEdAnnual] = useState('18');
   const [edSick, setEdSick] = useState('10');
   const [edCasual, setEdCasual] = useState('7');
+  const [edSalary, setEdSalary] = useState('0');
+  const [edSalaryCurrency, setEdSalaryCurrency] = useState(organization?.currency || 'USD');
+  const [edWorkLocation, setEdWorkLocation] = useState('Headquarters');
   const [savingEmpEdit, setSavingEmpEdit] = useState(false);
 
   // Main Admin Exclusive Credential Vault
@@ -308,6 +314,9 @@ export function HrModules({
     setEdAnnual(String(emp.annualLeaveBalance));
     setEdSick(String(emp.sickLeaveBalance));
     setEdCasual(String(emp.casualLeaveBalance));
+    setEdSalary(String(emp.monthlySalary ?? 0));
+    setEdSalaryCurrency(emp.salaryCurrency || organization?.currency || 'USD');
+    setEdWorkLocation(emp.workLocation || 'Headquarters');
   };
 
   const handleSaveEmployeeEdit = async (e: React.FormEvent) => {
@@ -327,7 +336,12 @@ export function HrModules({
         annualLeaveBalance: Number(edAnnual) || 0,
         sickLeaveBalance: Number(edSick) || 0,
         casualLeaveBalance: Number(edCasual) || 0,
+        workLocation: edWorkLocation.trim() || 'Headquarters',
       };
+      if (canCreatePeople) {
+        payload.monthlySalary = Math.max(0, Number(edSalary) || 0);
+        payload.salaryCurrency = edSalaryCurrency || organization?.currency || 'USD';
+      }
       if (edRole !== editingEmp.role && canManageRole(callerRole, edRole)) {
         payload.role = edRole;
       }
@@ -369,6 +383,9 @@ export function HrModules({
             annualLeaveBalance: Number(empAnnualLeave) || 18,
             sickLeaveBalance: Number(empSickLeave) || 10,
             casualLeaveBalance: Number(empCasualLeave) || 7,
+            monthlySalary: Math.max(0, Number(empSalary) || 0),
+            salaryCurrency: empSalaryCurrency || organization?.currency || 'USD',
+            workLocation: empWorkLocation.trim() || 'Headquarters',
           }),
         },
         organizationId,
@@ -380,6 +397,8 @@ export function HrModules({
       setEmpPhone('');
       setEmpPassword('');
       setEmpCode('');
+      setEmpSalary('0');
+      setEmpWorkLocation('Headquarters');
       setCreateOpen(false);
       await onRefresh();
       await loadCredentials();
@@ -752,6 +771,7 @@ export function HrModules({
                     <th className="py-3 px-4 font-medium">ID</th>
                     <th className="py-3 px-4 font-medium">Department</th>
                     <th className="py-3 px-4 font-medium">Role</th>
+                    {canCreatePeople && <th className="py-3 px-4 font-medium">Salary / mo</th>}
                     <th className="py-3 px-4 font-medium">Status</th>
                     <th className="py-3 px-4 font-medium text-right">Actions</th>
                   </tr>
@@ -839,6 +859,11 @@ export function HrModules({
                             </span>
                           )}
                         </td>
+                        {canCreatePeople && (
+                          <td className="py-3 px-4 font-mono-num font-semibold text-slate-900 whitespace-nowrap">
+                            {formatCurrency(emp.monthlySalary ?? 0, emp.salaryCurrency || organization?.currency || 'USD')}
+                          </td>
+                        )}
                         <td className="py-3 px-4">
                           <span
                             className={`font-medium capitalize ${
@@ -1856,6 +1881,45 @@ export function HrModules({
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
                 />
               </div>
+              <div>
+                <label className="block text-slate-700 font-medium mb-1">Work Location / HQ</label>
+                <input
+                  type="text"
+                  value={edWorkLocation}
+                  onChange={(e) => setEdWorkLocation(e.target.value)}
+                  placeholder="Headquarters"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                />
+              </div>
+              {canCreatePeople && (
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="col-span-2">
+                    <label className="block text-slate-700 font-medium mb-1">Monthly Salary</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={edSalary}
+                      onChange={(e) => setEdSalary(e.target.value)}
+                      placeholder="3500"
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900 font-mono-num"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-700 font-medium mb-1">Currency</label>
+                    <select
+                      value={edSalaryCurrency}
+                      onChange={(e) => setEdSalaryCurrency(e.target.value)}
+                      className="w-full px-2 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                    >
+                      <option value="USD">USD</option>
+                      <option value="BDT">BDT</option>
+                      <option value="EUR">EUR</option>
+                      <option value="GBP">GBP</option>
+                      <option value="INR">INR</option>
+                    </select>
+                  </div>
+                </div>
+              )}
               <div className="grid grid-cols-3 gap-2">
                 <div>
                   <label className="block text-slate-600 mb-1">Annual</label>
@@ -2038,6 +2102,43 @@ export function HrModules({
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
                 />
               </div>
+              <div>
+                <label className="block text-slate-700 font-medium mb-1">Work Location / HQ</label>
+                <input
+                  type="text"
+                  value={empWorkLocation}
+                  onChange={(e) => setEmpWorkLocation(e.target.value)}
+                  placeholder="Headquarters"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                />
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <div className="col-span-2">
+                  <label className="block text-slate-700 font-medium mb-1">Monthly Salary</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={empSalary}
+                    onChange={(e) => setEmpSalary(e.target.value)}
+                    placeholder="3500"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900 font-mono-num"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-medium mb-1">Currency</label>
+                  <select
+                    value={empSalaryCurrency}
+                    onChange={(e) => setEmpSalaryCurrency(e.target.value)}
+                    className="w-full px-2 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-900"
+                  >
+                    <option value="USD">USD</option>
+                    <option value="BDT">BDT</option>
+                    <option value="EUR">EUR</option>
+                    <option value="GBP">GBP</option>
+                    <option value="INR">INR</option>
+                  </select>
+                </div>
+              </div>
               <div className="grid grid-cols-3 gap-2">
                 <div>
                   <label className="block text-slate-600 mb-1">Annual</label>
@@ -2197,6 +2298,22 @@ export function HrModules({
                   {selectedEmployee.departmentName || 'Unassigned'}
                 </span>
               </div>
+              <div>
+                <span className="text-slate-500">Location / HQ:</span>{' '}
+                <span className="text-slate-800">{selectedEmployee.workLocation || 'Headquarters'}</span>
+              </div>
+              {(canCreatePeople || selectedEmployee.id === currentMember?.id) &&
+                typeof selectedEmployee.monthlySalary === 'number' && (
+                  <div>
+                    <span className="text-slate-500">Monthly Salary:</span>{' '}
+                    <span className="font-mono-num font-bold text-emerald-700">
+                      {formatCurrency(
+                        selectedEmployee.monthlySalary,
+                        selectedEmployee.salaryCurrency || organization?.currency || 'USD',
+                      )}
+                    </span>
+                  </div>
+                )}
               <div>
                 <span className="text-slate-500">Joining Date:</span>{' '}
                 <span className="font-mono-num text-slate-800">

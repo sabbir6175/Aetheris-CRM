@@ -59,28 +59,37 @@ router.get('/employees', async (req: TenantContextRequest, res) => {
       .where(eq(departments.organizationId, orgId));
 
     const deptMap = new Map(deptRows.map((d) => [d.id, d.name]));
+    const canViewAllSalaries = ['owner', 'admin', 'hr'].includes(req.member!.role);
+    const callerMemberId = req.member!.id;
 
     res.json({
-      employees: rows.map((r) => ({
-        id: r.member.id,
-        organizationId: r.member.organizationId,
-        profileId: r.member.profileId,
-        role: r.member.role,
-        departmentId: r.member.departmentId,
-        departmentName: r.member.departmentId ? deptMap.get(r.member.departmentId) ?? null : null,
-        jobTitle: r.member.jobTitle,
-        employeeCode: r.member.employeeCode,
-        managerMemberId: r.member.managerMemberId,
-        joiningDate: r.member.joiningDate,
-        employmentStatus: r.member.employmentStatus,
-        annualLeaveBalance: r.member.annualLeaveBalance,
-        sickLeaveBalance: r.member.sickLeaveBalance,
-        casualLeaveBalance: r.member.casualLeaveBalance,
-        fullName: r.profile.fullName,
-        email: r.profile.email,
-        avatarUrl: r.profile.avatarUrl,
-        phone: r.profile.phone,
-      })),
+      employees: rows.map((r) => {
+        const isSelf = r.member.id === callerMemberId;
+        const canSeeSalary = canViewAllSalaries || isSelf;
+        return {
+          id: r.member.id,
+          organizationId: r.member.organizationId,
+          profileId: r.member.profileId,
+          role: r.member.role,
+          departmentId: r.member.departmentId,
+          departmentName: r.member.departmentId ? deptMap.get(r.member.departmentId) ?? null : null,
+          jobTitle: r.member.jobTitle,
+          employeeCode: r.member.employeeCode,
+          managerMemberId: r.member.managerMemberId,
+          joiningDate: r.member.joiningDate,
+          employmentStatus: r.member.employmentStatus,
+          annualLeaveBalance: r.member.annualLeaveBalance,
+          sickLeaveBalance: r.member.sickLeaveBalance,
+          casualLeaveBalance: r.member.casualLeaveBalance,
+          monthlySalary: canSeeSalary ? r.member.monthlySalary : null,
+          salaryCurrency: r.member.salaryCurrency || req.organization!.currency || 'USD',
+          workLocation: r.member.workLocation || 'Headquarters',
+          fullName: r.profile.fullName,
+          email: r.profile.email,
+          avatarUrl: r.profile.avatarUrl,
+          phone: r.profile.phone,
+        };
+      }),
     });
   } catch (error) {
     console.error('Employees fetch error:', error);
@@ -109,6 +118,9 @@ router.post(
         annualLeaveBalance,
         sickLeaveBalance,
         casualLeaveBalance,
+        monthlySalary,
+        salaryCurrency,
+        workLocation,
       } = req.body ?? {};
 
       if (typeof fullName !== 'string' || !fullName.trim()) {
@@ -229,6 +241,18 @@ router.post(
             typeof casualLeaveBalance === 'number' && casualLeaveBalance >= 0
               ? casualLeaveBalance
               : 7,
+          monthlySalary:
+            typeof monthlySalary === 'number' && Number.isFinite(monthlySalary) && monthlySalary >= 0
+              ? Math.round(monthlySalary)
+              : 0,
+          salaryCurrency:
+            typeof salaryCurrency === 'string' && salaryCurrency.trim()
+              ? salaryCurrency.trim().toUpperCase().slice(0, 6)
+              : req.organization!.currency || 'USD',
+          workLocation:
+            typeof workLocation === 'string' && workLocation.trim()
+              ? workLocation.trim().slice(0, 80)
+              : 'Headquarters',
         })
         .returning();
 
@@ -376,6 +400,9 @@ router.patch(
         annualLeaveBalance,
         sickLeaveBalance,
         casualLeaveBalance,
+        monthlySalary,
+        salaryCurrency,
+        workLocation,
       } = req.body ?? {};
 
       const targetRows = await db
@@ -439,6 +466,20 @@ router.patch(
             : {}),
           ...(typeof casualLeaveBalance === 'number' && casualLeaveBalance >= 0
             ? { casualLeaveBalance }
+            : {}),
+          ...(['owner', 'admin', 'hr'].includes(callerRole) &&
+          typeof monthlySalary === 'number' &&
+          Number.isFinite(monthlySalary) &&
+          monthlySalary >= 0
+            ? { monthlySalary: Math.round(monthlySalary) }
+            : {}),
+          ...(['owner', 'admin', 'hr'].includes(callerRole) &&
+          typeof salaryCurrency === 'string' &&
+          salaryCurrency.trim()
+            ? { salaryCurrency: salaryCurrency.trim().toUpperCase().slice(0, 6) }
+            : {}),
+          ...(typeof workLocation === 'string' && workLocation.trim()
+            ? { workLocation: workLocation.trim().slice(0, 80) }
             : {}),
         })
         .where(and(eq(organizationMembers.id, id), eq(organizationMembers.organizationId, orgId)))

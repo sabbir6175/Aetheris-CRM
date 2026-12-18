@@ -826,6 +826,11 @@ export function AuthPortal({
               <span>{submitting ? 'Verifying...' : 'Sign In to Super Admin'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
+            <p className="text-[11px] text-slate-500 text-center leading-relaxed">
+              First time using email &amp; password? Sign in with Google once, then click{' '}
+              <span className="font-semibold text-emerald-700">Set Login Password</span> inside
+              your Super Admin dashboard.
+            </p>
           </form>
 
           <div className="pt-3 border-t border-slate-200 flex justify-center">

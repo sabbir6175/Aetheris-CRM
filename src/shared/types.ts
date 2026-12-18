@@ -227,10 +227,39 @@ export interface MemberDTO {
   annualLeaveBalance: number;
   sickLeaveBalance: number;
   casualLeaveBalance: number;
+  monthlySalary?: number | null;
+  salaryCurrency?: string;
+  workLocation?: string | null;
   fullName: string;
   email: string;
   avatarUrl: string | null;
   phone: string | null;
+}
+
+export interface CompanyNoticeDTO {
+  id: number;
+  organizationId: number;
+  title: string;
+  category: string;
+  priority: 'Urgent' | 'Important' | 'Normal' | string;
+  content: string;
+  isPinned: boolean;
+  postedByName: string;
+  postedByRole: string;
+  createdAt: string;
+}
+
+export interface CompanyPolicyDTO {
+  id: number;
+  organizationId: number;
+  title: string;
+  category: string;
+  summary: string;
+  content: string;
+  effectiveDate: string;
+  updatedByName: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface LateRequestDTO {
@@ -260,3 +289,4 @@ export interface RolePermissionDTO {
   canEdit: boolean;
   canDelete: boolean;
 }
+
